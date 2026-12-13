@@ -50,6 +50,7 @@ public:
     void fitAll();
 
 signals:
+    void modeChanged(Mode mode);
     void logMessage(const QString& text);
     void statusHint(const QString& text);
     void topologyChanged();
@@ -66,6 +67,8 @@ protected:
     void drawBackground(QPainter* p, const QRectF& rect) override;
 
 private:
+    void attachDevice(DeviceItem* device, RouterItem* router);
+    bool identityAvailable(const QString& name, const QString& ip) const;
     void handleModeClick(QPointF scenePos, QGraphicsItem* hit);
     void cancelPending();
     void deleteSelected();
