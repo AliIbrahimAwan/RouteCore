@@ -18,6 +18,17 @@
 MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
     setWindowTitle("P28 Router Simulator");
     resize(1360, 820);
+    setStyleSheet(R"(
+        QToolBar { background: #172b46; padding: 6px; spacing: 4px; border: none; }
+        QToolBar QToolButton { color: white; padding: 7px 12px; border-radius: 5px; }
+        QToolBar QToolButton:hover { background: #304967; }
+        QToolBar QToolButton:checked { background: #2062cc; }
+        QDockWidget::title { padding: 6px; background: #253e60; color: white; }
+        QTabBar::tab { padding: 8px 10px; }
+        QTabBar::tab:selected { border-bottom: 3px solid #3984eb; }
+        QPushButton, QComboBox { min-height: 28px; }
+        QPlainTextEdit { background: #122035; color: #e6edf7; padding: 6px; border: none; }
+    )");
 
     view_ = new TopologyView(this);
     setCentralWidget(view_);
@@ -43,11 +54,11 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
     createModeToolbar();
     createMenus();
     connectSignals();
+    view_->setMode(TopologyView::Mode::Select);
 
     view_->loadDemo();
     log_->info("Welcome! Use the toolbar to add routers, devices and links. Right-click items for more.");
     log_->todo("Simulation, routing and MST buttons will work after the core is connected.");
-    statusBar()->showMessage("Select mode");
 }
 
 void MainWindow::showEvent(QShowEvent* e) {
@@ -75,6 +86,8 @@ void MainWindow::createModeToolbar() {
         {"+ Link",   "Click two routers to link them (L)",  "L", TopologyView::Mode::AddLink},
     };
     for (const Entry& en : entries) {
+        if (en.mode == TopologyView::Mode::AddRouter || en.mode == TopologyView::Mode::AddLink)
+            bar->addSeparator();
         QAction* a = bar->addAction(en.text);
         a->setCheckable(true);
         a->setToolTip(en.tip);
@@ -111,6 +124,10 @@ void MainWindow::createMenus() {
 }
 
 void MainWindow::connectSignals() {
+    connect(view_, &TopologyView::modeChanged, this, [this](TopologyView::Mode mode) {
+        for (auto* action : modeGroup_->actions())
+            if (action->data().toInt() == static_cast<int>(mode)) action->setChecked(true);
+    });
     connect(view_, &TopologyView::logMessage, log_, &LogConsole::info);
     connect(view_, &TopologyView::statusHint, this, [this](const QString& s) { statusBar()->showMessage(s); });
     connect(view_, &TopologyView::topologyChanged, this, &MainWindow::refreshPanels);

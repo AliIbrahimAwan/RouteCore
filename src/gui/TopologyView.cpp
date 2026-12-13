@@ -1,6 +1,7 @@
 // Implementation of TopologyView.h.
 #include "TopologyView.h"
 #include <QContextMenuEvent>
+#include <QActionGroup>
 #include <QGraphicsScene>
 #include <QInputDialog>
 #include <QKeyEvent>
@@ -26,6 +27,7 @@ TopologyView::TopologyView(QWidget* parent) : QGraphicsView(parent), scene_(new 
 void TopologyView::setMode(Mode m) {
     cancelPending();
     mode_ = m;
+    emit modeChanged(m);
     setDragMode(m == Mode::Select ? QGraphicsView::RubberBandDrag : QGraphicsView::NoDrag);
     viewport()->setCursor(m == Mode::Select ? Qt::ArrowCursor : Qt::CrossCursor);
     switch (m) {
@@ -48,7 +50,16 @@ QPointF TopologyView::snap(QPointF p) {
 }
 
 // ------------------------------------------------------------------ building
+bool TopologyView::identityAvailable(const QString& name, const QString& ip) const {
+    for (auto* router : routers_)
+        if (router->name() == name || (!ip.isNull() && router->ip() == ip)) return false;
+    for (auto* device : devices_)
+        if (device->name() == name || (!ip.isNull() && device->ip() == ip)) return false;
+    return true;
+}
+
 int TopologyView::addRouter(const QString& name, const QString& ip, QPointF pos) {
+    if (name.isEmpty() || ip.isEmpty() || !identityAvailable(name, ip)) return -1;
     const int id = nextRouterId_++;
     auto* item = new RouterItem(id, name, ip);
     item->setPos(snap(pos));
@@ -59,33 +70,58 @@ int TopologyView::addRouter(const QString& name, const QString& ip, QPointF pos)
 }
 
 int TopologyView::addRouter(QPointF pos) {
-    const int n = nextRouterId_ + 1;
-    return addRouter(QString("R%1").arg(n), QString("192.168.1.%1").arg(n), pos);
+    for (int n = nextRouterId_ + 1; n <= 255 * 254; ++n) {
+        const QString ip = QString("192.168.%1.%2").arg(1 + (n - 1) / 254).arg(1 + (n - 1) % 254);
+        const int id = addRouter(QString("R%1").arg(n), ip, pos);
+        if (id >= 0) return id;
+    }
+    emit logMessage("Router address pool exhausted.");
+    return -1;
+}
+
+void TopologyView::attachDevice(DeviceItem* device, RouterItem* router) {
+    if (auto* old = device->gatewayLink()) {
+        old->detach();
+        delete old;
+    }
+    auto* cable = new LinkItem(-1, device, router, 0, true);
+    scene_->addItem(cable);
+    device->setGateway(router->id(), cable);
+    device->setToolTip(QString("%1\nGateway: %2").arg(device->ip(), router->name()));
 }
 
 int TopologyView::addDevice(const QString& name, const QString& ip, DeviceType type,
                             int gatewayRouter, QPointF pos) {
     RouterItem* gw = routers_.value(gatewayRouter, nullptr);
-    if (!gw) return -1;
+    if (!gw || name.isEmpty() || ip.isEmpty() || !identityAvailable(name, ip)) return -1;
     const int id = nextDeviceId_++;
     auto* item = new DeviceItem(id, name, ip, type, gatewayRouter);
     item->setPos(snap(pos));
     scene_->addItem(item);
-    auto* cable = new LinkItem(-1, item, gw, 0, true);
-    scene_->addItem(cable);
-    item->setGatewayLink(cable);
+    attachDevice(item, gw);
     devices_.insert(id, item);
     emit topologyChanged();
     return id;
 }
 
 int TopologyView::addDevice(DeviceType type, int gatewayRouter, QPointF pos) {
-    const int count = ++deviceCounters_[static_cast<int>(type)];
+    if (!routers_.contains(gatewayRouter)) return -1;
+    int& count = deviceCounters_[static_cast<int>(type)];
     QString prefix = "PC";
     if (type == DeviceType::MOBILE) prefix = "Phone";
     if (type == DeviceType::SERVER) prefix = "Server";
-    const QString ip = QString("10.0.%1.%2").arg(gatewayRouter + 1).arg(10 + count);
-    return addDevice(QString("%1%2").arg(prefix).arg(count), ip, type, gatewayRouter, pos);
+    QString name;
+    do {
+        name = prefix + QString::number(++count);
+    } while (!identityAvailable(name, QString()));
+    const int subnet = gatewayRouter + 1;
+    for (int host = 10; host <= 254; ++host) {
+        const QString ip = QString("10.%1.%2.%3").arg(subnet / 256).arg(subnet % 256).arg(host);
+        const int id = addDevice(name, ip, type, gatewayRouter, pos);
+        if (id >= 0) return id;
+    }
+    emit logMessage("No free device addresses for this gateway.");
+    return -1;
 }
 
 int TopologyView::addLink(int a, int b, int cost) {
@@ -264,7 +300,7 @@ void TopologyView::handleModeClick(QPointF p, QGraphicsItem* hit) {
         case Mode::AddRouter:
             if (!hit) {
                 const int id = addRouter(p);
-                emit logMessage(QString("Added router R%1.").arg(id + 1));
+                if (id >= 0) emit logMessage(QString("Added router %1.").arg(routers_[id]->name()));
             }
             break;
         case Mode::AddPC:
@@ -357,6 +393,20 @@ void TopologyView::contextMenuEvent(QContextMenuEvent* e) {
         menu.addAction("Delete router " + r->name(), [this, id] { removeRouter(id); });
     } else if (auto* d = dynamic_cast<DeviceItem*>(hit)) {
         const int id = d->id();
+        auto* gateways = menu.addMenu("Gateway router");
+        auto* choices = new QActionGroup(gateways);
+        for (auto* router : routers_) {
+            auto* action = gateways->addAction(router->name() + "  (" + router->ip() + ")");
+            choices->addAction(action);
+            action->setCheckable(true);
+            action->setChecked(router->id() == d->gatewayRouter());
+            connect(action, &QAction::triggered, this, [this, d, router] {
+                if (d->gatewayRouter() == router->id()) return;
+                attachDevice(d, router);
+                emit topologyChanged();
+                emit logMessage(QString("%1 now uses %2.").arg(d->name(), router->name()));
+            });
+        }
         menu.addAction("Delete " + d->name(), [this, id] { removeDevice(id); });
     } else if (auto* l = dynamic_cast<LinkItem*>(hit); l && !l->isDeviceLink()) {
         const int id = l->id();

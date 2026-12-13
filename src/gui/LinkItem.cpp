@@ -45,7 +45,15 @@ QPainterPath LinkItem::shape() const {
     path.lineTo(line_.p2());
     QPainterPathStroker stroker;
     stroker.setWidth(14);
-    return stroker.createStroke(path);
+    auto hitArea = stroker.createStroke(path);
+    if (!deviceLink_) {
+        QRectF label(0, 0, 38, 22);
+        label.moveCenter(line_.center());
+        QPainterPath badge;
+        badge.addRoundedRect(label, 10, 10);
+        hitArea = hitArea.united(badge);
+    }
+    return hitArea;
 }
 
 void LinkItem::paint(QPainter* p, const QStyleOptionGraphicsItem* opt, QWidget*) {
@@ -61,7 +69,10 @@ void LinkItem::paint(QPainter* p, const QStyleOptionGraphicsItem* opt, QWidget*)
             case LinkState::Mst:    pen = QPen(QColor("#2f9e5b"), 5); break;
             case LinkState::Path:   pen = QPen(QColor("#ff9f1a"), 5); break;
         }
-        if (opt->state & QStyle::State_Selected) pen.setColor(QColor("#2b6cb0"));
+        if (opt->state & QStyle::State_Selected) {
+            p->setPen(QPen(QColor("#93c5fd"), 8));
+            p->drawLine(line_);
+        }
     }
     p->setPen(pen);
     p->drawLine(line_);
@@ -72,14 +83,13 @@ void LinkItem::paint(QPainter* p, const QStyleOptionGraphicsItem* opt, QWidget*)
     const QString text = QString::number(cost_);
     QFont f = p->font();
     f.setBold(true);
-    f.setPointSize(9);
+    f.setPixelSize(12);
     p->setFont(f);
-    const QFontMetrics fm(f);
-    QRectF box(0, 0, fm.horizontalAdvance(text) + 10, fm.height() + 2);
+    QRectF box(0, 0, 38, 22);
     box.moveCenter(line_.center());
     p->setPen(QPen(pen.color(), 1));
     p->setBrush(QColor("#ffffff"));
-    p->drawRoundedRect(box, 6, 6);
+    p->drawRoundedRect(box, 10, 10);
     p->setPen(state_ == LinkState::Failed ? QColor("#c53030") : QColor("#1a202c"));
     p->drawText(box, Qt::AlignCenter, text);
 }

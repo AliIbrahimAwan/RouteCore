@@ -15,7 +15,7 @@ void RouterItem::paint(QPainter* p, const QStyleOptionGraphicsItem* opt, QWidget
     p->drawLine(QPointF(16, -16), QPointF(22, -28));
 
     // body
-    p->setPen(QPen(QColor("#1d3f8a"), 2));
+    p->setPen(QPen(body.darker(135), 2));
     p->setBrush(body);
     p->drawRoundedRect(QRectF(-32, -16, 64, 32), 8, 8);
 
@@ -24,14 +24,15 @@ void RouterItem::paint(QPainter* p, const QStyleOptionGraphicsItem* opt, QWidget
     f.setBold(true);
     f.setPointSize(10);
     p->setFont(f);
-    p->setPen(Qt::white);
+    p->setPen(highlighted() ? QColor("#382100") : QColor(Qt::white));
     p->drawText(QRectF(-32, -16, 64, 32), Qt::AlignCenter, name());
 
     // ip
     f.setBold(false);
     f.setPointSize(8);
     p->setFont(f);
-    p->setPen(QColor("#4a5568"));
+    p->fillRect(QRectF(-49, 18, 98, 16), QColor("#f4f6f9"));
+    p->setPen(QColor("#334155"));
     p->drawText(QRectF(-54, 18, 108, 16), Qt::AlignCenter, ip());
 
     if (opt->state & QStyle::State_Selected) {

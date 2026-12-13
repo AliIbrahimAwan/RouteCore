@@ -11,7 +11,10 @@ public:
     DeviceType deviceType() const { return type_; }
     int gatewayRouter() const { return gatewayRouter_; }
     LinkItem* gatewayLink() const { return gatewayLink_; }
-    void setGatewayLink(LinkItem* l) { gatewayLink_ = l; }
+    void setGateway(int routerId, LinkItem* cable) {
+        gatewayRouter_ = routerId;
+        gatewayLink_ = cable;
+    }
 
     QRectF boundingRect() const override;
     void paint(QPainter* p, const QStyleOptionGraphicsItem* opt, QWidget* w) override;
