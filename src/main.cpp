@@ -1,11 +1,10 @@
-// Entry point of the Qt GUI. TODO: replace the placeholder label with MainWindow.
+// Entry point of the Qt GUI: creates the application and shows MainWindow.
 #include <QApplication>
-#include <QLabel>
+#include "gui/MainWindow.h"
 
 int main(int argc, char** argv) {
     QApplication app(argc, argv);
-    QLabel label("Router Simulator - skeleton builds!");
-    label.resize(400, 100);
-    label.show();
+    MainWindow window;
+    window.show();
     return app.exec();
 }

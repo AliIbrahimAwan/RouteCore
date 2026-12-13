@@ -8,6 +8,7 @@ add_executable(RouterSimulator
     ../main.cpp
     MainWindow.cpp
     TopologyView.cpp
+    NodeItem.cpp
     RouterItem.cpp
     DeviceItem.cpp
     LinkItem.cpp
