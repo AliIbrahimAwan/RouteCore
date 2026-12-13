@@ -1,0 +1,15 @@
+# Files Git must not track: build output, IDE files, Qt user files.
+build/
+cmake-build-*/
+out/
+*.user
+CMakeLists.txt.user
+.vs/
+.idea/
+.vscode/
+*.exe
+*.o
+*.obj
+*.a
+*.dll
+*.log

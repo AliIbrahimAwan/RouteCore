@@ -1,0 +1,1 @@
+# Medium sample topology: 12 routers (to be filled in).

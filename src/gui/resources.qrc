@@ -1,0 +1,5 @@
+<!-- Qt resource file: list icons here, e.g. <file>icons/router.png</file>. -->
+<RCC>
+    <qresource prefix="/">
+    </qresource>
+</RCC>

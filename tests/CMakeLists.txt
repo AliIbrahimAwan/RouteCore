@@ -1,0 +1,28 @@
+# Unit tests: one executable 'router_tests' (doctest), run with ctest.
+# Add every new test_*.cpp file to this list.
+# Needed because newer CMake (4.x) rejects doctest's old minimum version.
+set(CMAKE_POLICY_VERSION_MINIMUM 3.5)
+
+include(FetchContent)
+FetchContent_Declare(doctest
+    GIT_REPOSITORY https://github.com/doctest/doctest.git
+    GIT_TAG        v2.4.12)
+FetchContent_MakeAvailable(doctest)
+
+add_executable(router_tests
+    test_main.cpp
+    test_minheap.cpp
+    test_hashtable.cpp
+    test_disjointset.cpp
+    test_queue.cpp
+    test_graph.cpp
+    test_dijkstra.cpp
+    test_mst.cpp
+    test_device.cpp
+    test_simulator.cpp
+    test_failure.cpp
+    test_topologyio.cpp
+)
+
+target_link_libraries(router_tests PRIVATE routercore doctest::doctest)
+add_test(NAME router_tests COMMAND router_tests)
