@@ -1,2 +1,219 @@
 // Implementation of MainWindow.h.
 #include "MainWindow.h"
+#include <QAction>
+#include <QActionGroup>
+#include <QApplication>
+#include <QDockWidget>
+#include <QMenuBar>
+#include <QStatusBar>
+#include <QTabWidget>
+#include <QToolBar>
+#include "FailurePanel.h"
+#include "LogConsole.h"
+#include "MstPanel.h"
+#include "PacketPanel.h"
+#include "RoutingTableDialog.h"
+#include "TopologyView.h"
+
+MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
+    setWindowTitle("P28 Router Simulator");
+    resize(1360, 820);
+
+    view_ = new TopologyView(this);
+    setCentralWidget(view_);
+
+    log_ = new LogConsole(this);
+    auto* logDock = new QDockWidget("Event log", this);
+    logDock->setWidget(log_);
+    addDockWidget(Qt::BottomDockWidgetArea, logDock);
+
+    packets_ = new PacketPanel;
+    mst_ = new MstPanel;
+    failures_ = new FailurePanel;
+    auto* tabs = new QTabWidget;
+    tabs->addTab(packets_, "Packets");
+    tabs->addTab(mst_, "Cabling (MST)");
+    tabs->addTab(failures_, "Failures");
+    auto* sideDock = new QDockWidget("Control panel", this);
+    sideDock->setWidget(tabs);
+    addDockWidget(Qt::RightDockWidgetArea, sideDock);
+    resizeDocks({sideDock}, {380}, Qt::Horizontal);
+    resizeDocks({logDock}, {170}, Qt::Vertical);
+
+    createModeToolbar();
+    createMenus();
+    connectSignals();
+
+    view_->loadDemo();
+    log_->info("Welcome! Use the toolbar to add routers, devices and links. Right-click items for more.");
+    log_->todo("Simulation, routing and MST buttons will work after the core is connected.");
+    statusBar()->showMessage("Select mode");
+}
+
+void MainWindow::showEvent(QShowEvent* e) {
+    QMainWindow::showEvent(e);
+    if (firstShow_) {
+        firstShow_ = false;
+        view_->fitAll();
+    }
+}
+
+// ------------------------------------------------------------------ UI building
+void MainWindow::createModeToolbar() {
+    auto* bar = addToolBar("Tools");
+    bar->setMovable(false);
+    modeGroup_ = new QActionGroup(this);
+    modeGroup_->setExclusive(true);
+
+    struct Entry { const char* text; const char* tip; const char* key; TopologyView::Mode mode; };
+    const Entry entries[] = {
+        {"Select",   "Select / move / delete (V)",          "V", TopologyView::Mode::Select},
+        {"+ Router", "Click canvas to place a router (R)",  "R", TopologyView::Mode::AddRouter},
+        {"+ PC",     "Click canvas to place a PC (P)",      "P", TopologyView::Mode::AddPC},
+        {"+ Mobile", "Click canvas to place a mobile (M)",  "M", TopologyView::Mode::AddMobile},
+        {"+ Server", "Click canvas to place a server (S)",  "S", TopologyView::Mode::AddServer},
+        {"+ Link",   "Click two routers to link them (L)",  "L", TopologyView::Mode::AddLink},
+    };
+    for (const Entry& en : entries) {
+        QAction* a = bar->addAction(en.text);
+        a->setCheckable(true);
+        a->setToolTip(en.tip);
+        a->setShortcut(QKeySequence(en.key));
+        a->setData(static_cast<int>(en.mode));
+        modeGroup_->addAction(a);
+        if (en.mode == TopologyView::Mode::Select) a->setChecked(true);
+    }
+    connect(modeGroup_, &QActionGroup::triggered, this, [this](QAction* a) {
+        view_->setMode(static_cast<TopologyView::Mode>(a->data().toInt()));
+    });
+}
+
+void MainWindow::createMenus() {
+    QMenu* file = menuBar()->addMenu("&File");
+    file->addAction("&Open topology...", QKeySequence::Open, this, &MainWindow::onOpen);
+    file->addAction("&Save topology...", QKeySequence::Save, this, &MainWindow::onSave);
+    file->addSeparator();
+    file->addAction("Load &demo topology", this, [this] { view_->loadDemo(); view_->fitAll(); });
+    file->addAction("&Clear canvas", this, [this] { view_->clearAll(); log_->info("Canvas cleared."); });
+    file->addSeparator();
+    file->addAction("E&xit", QKeySequence::Quit, qApp, &QApplication::quit);
+
+    QMenu* view = menuBar()->addMenu("&View");
+    view->addAction("Fit to window", QKeySequence("Ctrl+0"), view_, &TopologyView::fitAll);
+    view->addAction("Clear highlights", view_, &TopologyView::resetHighlights);
+    view->addSeparator();
+    for (QDockWidget* d : findChildren<QDockWidget*>()) view->addAction(d->toggleViewAction());
+
+    QMenu* dbg = menuBar()->addMenu("&Debug (temporary)");
+    dbg->addAction("Preview: shortest path R1 -> R5", this, &MainWindow::debugShowPath);
+    dbg->addAction("Preview: MST highlight", this, &MainWindow::debugShowMst);
+    dbg->addAction("Preview: fail/restore link R2 - R4", this, &MainWindow::debugToggleLink);
+}
+
+void MainWindow::connectSignals() {
+    connect(view_, &TopologyView::logMessage, log_, &LogConsole::info);
+    connect(view_, &TopologyView::statusHint, this, [this](const QString& s) { statusBar()->showMessage(s); });
+    connect(view_, &TopologyView::topologyChanged, this, &MainWindow::refreshPanels);
+    connect(view_, &TopologyView::routingTableRequested, this, &MainWindow::onShowRoutingTable);
+    connect(view_, &TopologyView::failLinkRequested, this, &MainWindow::onFailLink);
+    connect(view_, &TopologyView::restoreLinkRequested, this, &MainWindow::onRestoreLink);
+
+    connect(packets_, &PacketPanel::sendRequested, this, &MainWindow::onSendPacket);
+    connect(packets_, &PacketPanel::stepRequested, this, &MainWindow::onStep);
+
+    connect(mst_, &MstPanel::runPrimRequested, this, [this] { onMst("Prim"); });
+    connect(mst_, &MstPanel::runKruskalRequested, this, [this] { onMst("Kruskal"); });
+    connect(mst_, &MstPanel::compareRequested, this, [this] { onMst("both"); });
+    connect(mst_, &MstPanel::clearHighlightRequested, view_, &TopologyView::resetHighlights);
+
+    connect(failures_, &FailurePanel::failRequested, this, &MainWindow::onFailLink);
+    connect(failures_, &FailurePanel::restoreRequested, this, &MainWindow::onRestoreLink);
+}
+
+void MainWindow::refreshPanels() {
+    const TopologySnapshot s = view_->snapshot();
+
+    QVector<PacketPanel::DeviceRow> devs;
+    for (const DeviceData& d : s.devices) devs.append({d.id, QString("%1 (%2)").arg(d.name, d.ip)});
+    packets_->setDevices(devs);
+
+    QHash<int, QString> routerName;
+    for (const RouterData& r : s.routers) routerName.insert(r.id, r.name);
+    QVector<FailurePanel::LinkRow> rows;
+    for (const LinkData& l : s.links)
+        rows.append({l.id, QString("%1 - %2  (cost %3)").arg(routerName.value(l.a), routerName.value(l.b)).arg(l.cost), l.up});
+    failures_->setLinks(rows);
+}
+
+// ------------------------------------------------------------------ handlers
+void MainWindow::onSendPacket(int src, int dst) {
+    if (src == dst) { log_->warn("Pick two different devices."); return; }
+    // TODO(core): service_.sendPacket(src, dst); then highlight the route, update tick label.
+    log_->todo(QString("NetworkService::sendPacket(%1, %2)").arg(src).arg(dst));
+}
+
+void MainWindow::onStep() {
+    // TODO(core): service_.step(); packets_->setTick(...); view_->highlightPath(...)
+    if (!warnedStep_) {
+        warnedStep_ = true;
+        log_->todo("NetworkService::step() (this note is shown once)");
+    }
+}
+
+void MainWindow::onMst(const QString& which) {
+    // TODO(core): MstResult r = service_.runPrim()/runKruskal()/runMstComparison();
+    //             view_->highlightLinks(r.linkIds, LinkState::Mst); mst_->setResult(...)
+    log_->todo(QString("NetworkService::run%1 (MST)").arg(which));
+}
+
+void MainWindow::onFailLink(int linkId) {
+    // TODO(core): ReachabilityReport rep = service_.failLink(linkId); failures_->setReport(...)
+    view_->setLinkState(linkId, LinkState::Failed);
+    log_->warn(QString("Link %1 marked as failed (visual only, core not connected yet).").arg(linkId));
+}
+
+void MainWindow::onRestoreLink(int linkId) {
+    // TODO(core): ReachabilityReport rep = service_.restoreLink(linkId); failures_->setReport(...)
+    view_->setLinkState(linkId, LinkState::Normal);
+    log_->ok(QString("Link %1 restored (visual only, core not connected yet).").arg(linkId));
+}
+
+void MainWindow::onShowRoutingTable(int routerId) {
+    // TODO(core): fill rows from service_.routingTable(routerId)
+    QString name = QString("router %1").arg(routerId);
+    for (const RouterData& r : view_->snapshot().routers)
+        if (r.id == routerId) name = r.name;
+    RoutingTableDialog dlg(this);
+    dlg.setContent(name, {}, "Routing tables will appear here once the core is connected.");
+    dlg.exec();
+}
+
+void MainWindow::onOpen() {
+    // TODO(core): service_.loadFile(path, err); then rebuild the canvas from service_.network()
+    log_->todo("Open topology (NetworkService::loadFile)");
+}
+
+void MainWindow::onSave() {
+    // TODO(core): push view_->snapshot() into service_, then service_.saveFile(path, err)
+    log_->todo("Save topology (NetworkService::saveFile)");
+}
+
+// ------------------------------------------------------------------ debug previews
+void MainWindow::debugShowPath() {
+    view_->highlightPath({0, 2, 1, 3, 4});     // R1 R3 R2 R4 R5 in the demo topology
+    log_->info("Preview: orange = packet / shortest path.");
+}
+
+void MainWindow::debugShowMst() {
+    view_->resetHighlights();
+    view_->highlightLinks({1, 2, 3, 5}, LinkState::Mst);
+    log_->info("Preview: green = links in the minimum spanning tree.");
+}
+
+void MainWindow::debugToggleLink() {
+    for (const LinkData& l : view_->snapshot().links)
+        if (l.a == 1 && l.b == 3) {
+            if (l.up) onFailLink(l.id); else onRestoreLink(l.id);
+            return;
+        }
+}
