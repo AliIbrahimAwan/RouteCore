@@ -46,8 +46,6 @@ void DeviceItem::paint(QPainter* p, const QStyleOptionGraphicsItem* opt, QWidget
     }
 
     p->setPen(Qt::NoPen);
-    p->setBrush(QColor("#f4f6f9"));
-    p->drawRoundedRect(QRectF(-45, 10, 90, 30), 5, 5);
     QFont f = p->font();
     f.setBold(true);
     f.setPointSize(9);

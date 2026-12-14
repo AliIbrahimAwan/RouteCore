@@ -31,7 +31,6 @@ void RouterItem::paint(QPainter* p, const QStyleOptionGraphicsItem* opt, QWidget
     f.setBold(false);
     f.setPointSize(8);
     p->setFont(f);
-    p->fillRect(QRectF(-49, 18, 98, 16), QColor("#f4f6f9"));
     p->setPen(QColor("#334155"));
     p->drawText(QRectF(-54, 18, 108, 16), Qt::AlignCenter, ip());
 
