@@ -4,6 +4,10 @@
 #include <QActionGroup>
 #include <QApplication>
 #include <QDockWidget>
+#include <QGraphicsScene>
+#include <QLabel>
+#include "DeviceItem.h"
+#include "RouterItem.h"
 #include <QMenuBar>
 #include <QStatusBar>
 #include <QTabWidget>
@@ -37,6 +41,16 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
     auto* logDock = new QDockWidget("Event log", this);
     logDock->setWidget(log_);
     addDockWidget(Qt::BottomDockWidgetArea, logDock);
+
+    properties_ = new QLabel;
+    properties_->setTextFormat(Qt::PlainText);
+    properties_->setAlignment(Qt::AlignTop | Qt::AlignLeft);
+    properties_->setMargin(10);
+    properties_->setTextInteractionFlags(Qt::TextSelectableByMouse);
+    auto* propertiesDock = new QDockWidget("Properties", this);
+    propertiesDock->setWidget(properties_);
+    splitDockWidget(logDock, propertiesDock, Qt::Horizontal);
+    resizeDocks({logDock, propertiesDock}, {640, 320}, Qt::Horizontal);
 
     packets_ = new PacketPanel;
     mst_ = new MstPanel;
@@ -83,7 +97,7 @@ void MainWindow::createModeToolbar() {
         {"+ PC",     "Click canvas to place a PC (P)",      "P", TopologyView::Mode::AddPC},
         {"+ Mobile", "Click canvas to place a mobile (M)",  "M", TopologyView::Mode::AddMobile},
         {"+ Server", "Click canvas to place a server (S)",  "S", TopologyView::Mode::AddServer},
-        {"+ Link",   "Click two routers to link them (L)",  "L", TopologyView::Mode::AddLink},
+        {"+ Link",   "Connect routers or change a device gateway (L)",  "L", TopologyView::Mode::AddLink},
     };
     for (const Entry& en : entries) {
         if (en.mode == TopologyView::Mode::AddRouter || en.mode == TopologyView::Mode::AddLink)
@@ -130,11 +144,14 @@ void MainWindow::connectSignals() {
     });
     connect(view_, &TopologyView::logMessage, log_, &LogConsole::info);
     connect(view_, &TopologyView::statusHint, this, [this](const QString& s) { statusBar()->showMessage(s); });
+    connect(view_->scene(), &QGraphicsScene::selectionChanged, this, &MainWindow::refreshProperties);
+    connect(view_, &TopologyView::topologyChanged, this, &MainWindow::refreshProperties);
     connect(view_, &TopologyView::topologyChanged, this, &MainWindow::refreshPanels);
     connect(view_, &TopologyView::routingTableRequested, this, &MainWindow::onShowRoutingTable);
     connect(view_, &TopologyView::failLinkRequested, this, &MainWindow::onFailLink);
     connect(view_, &TopologyView::restoreLinkRequested, this, &MainWindow::onRestoreLink);
 
+    connect(view_, &TopologyView::topologyCleared, packets_, &PacketPanel::resetPlayback);
     connect(packets_, &PacketPanel::sendRequested, this, &MainWindow::onSendPacket);
     connect(packets_, &PacketPanel::stepRequested, this, &MainWindow::onStep);
 
@@ -145,6 +162,41 @@ void MainWindow::connectSignals() {
 
     connect(failures_, &FailurePanel::failRequested, this, &MainWindow::onFailLink);
     connect(failures_, &FailurePanel::restoreRequested, this, &MainWindow::onRestoreLink);
+}
+
+void MainWindow::refreshProperties() {
+    const auto selected = view_->scene()->selectedItems();
+    if (selected.isEmpty()) {
+        properties_->setText("Select a router, device or link.");
+        return;
+    }
+    if (selected.size() > 1) {
+        properties_->setText(QString("%1 items selected").arg(selected.size()));
+        return;
+    }
+
+    auto* item = selected.first();
+    if (auto* link = dynamic_cast<LinkItem*>(item)) {
+        const auto settings = link->settings();
+        const QString state = link->state() == LinkState::Failed ? "Down" : "Up";
+        properties_->setText(QString("%1 - %2  |  %3\nCable length: %4 m\nBandwidth: %5 Mbps\n"
+                                     "Routing cost: %6\nPropagation: %7 ms")
+                                 .arg(link->a()->name(), link->b()->name(), state)
+                                 .arg(settings.distanceM).arg(settings.bandwidthMbps)
+                                 .arg(settings.routingCost()).arg(LinkSettings::propagationMs));
+    } else if (auto* router = dynamic_cast<RouterItem*>(item)) {
+        properties_->setText(QString("Router %1\nIP: %2\nQueue: %3 packets per outgoing link")
+                                 .arg(router->name(), router->ip()).arg(router->queueCapacity));
+    } else if (auto* device = dynamic_cast<DeviceItem*>(item)) {
+        QString type;
+        switch (device->deviceType()) {
+            case DeviceType::PC: type = "PC"; break;
+            case DeviceType::MOBILE: type = "Mobile"; break;
+            case DeviceType::SERVER: type = "Server"; break;
+        }
+        properties_->setText(QString("%1  |  %2\nIP: %3\nGateway: %4")
+                                 .arg(device->name(), type, device->ip(), device->gatewayLink()->b()->name()));
+    }
 }
 
 void MainWindow::refreshPanels() {
@@ -158,19 +210,26 @@ void MainWindow::refreshPanels() {
     for (const RouterData& r : s.routers) routerName.insert(r.id, r.name);
     QVector<FailurePanel::LinkRow> rows;
     for (const LinkData& l : s.links)
-        rows.append({l.id, QString("%1 - %2  (cost %3)").arg(routerName.value(l.a), routerName.value(l.b)).arg(l.cost), l.up});
+        rows.append({l.id, QString("%1 - %2  |  %3 m  |  %4 Mbps")
+                               .arg(routerName.value(l.a), routerName.value(l.b))
+                               .arg(l.settings.distanceM).arg(l.settings.bandwidthMbps), l.up});
     failures_->setLinks(rows);
 }
 
 // ------------------------------------------------------------------ handlers
-void MainWindow::onSendPacket(int src, int dst) {
-    if (src == dst) { log_->warn("Pick two different devices."); return; }
-    // TODO(core): service_.sendPacket(src, dst); then highlight the route, update tick label.
-    log_->todo(QString("NetworkService::sendPacket(%1, %2)").arg(src).arg(dst));
+void MainWindow::onSendPacket(PacketRequest request) {
+    if (request.source == request.destination) {
+        log_->warn("Pick two different devices.");
+        return;
+    }
+    // TODO(core): submit the batch when NetworkService supports timed requests.
+    log_->todo(QString("Device %1 to %2: %3 packet(s), %4 bytes each, %5 ms interval, TTL %6.")
+                   .arg(request.source).arg(request.destination).arg(request.count)
+                   .arg(request.sizeBytes).arg(request.intervalMs).arg(request.ttl));
 }
 
 void MainWindow::onStep() {
-    // TODO(core): service_.step(); packets_->setTick(...); view_->highlightPath(...)
+    // TODO(core): service_.step(); update simulation statistics; view_->highlightPath(...)
     if (!warnedStep_) {
         warnedStep_ = true;
         log_->todo("NetworkService::step() (this note is shown once)");

@@ -2,10 +2,12 @@
 #pragma once
 #include <QMainWindow>
 
+class QLabel;
 class FailurePanel;
 class LogConsole;
 class MstPanel;
 class PacketPanel;
+struct PacketRequest;
 class QActionGroup;
 class TopologyView;
 
@@ -21,10 +23,11 @@ private:
     void createModeToolbar();
     void createMenus();
     void connectSignals();
+    void refreshProperties();
     void refreshPanels();                 // rebuilds device/link lists from the canvas
 
     // Handlers. Each one has a TODO(core) marker where NetworkService must be called.
-    void onSendPacket(int srcDevice, int dstDevice);
+    void onSendPacket(PacketRequest request);
     void onStep();
     void onMst(const QString& which);
     void onFailLink(int linkId);
@@ -38,6 +41,7 @@ private:
     void debugShowMst();
     void debugToggleLink();
 
+    QLabel* properties_;
     TopologyView* view_;
     LogConsole* log_;
     PacketPanel* packets_;

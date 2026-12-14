@@ -1,4 +1,4 @@
-// QGraphicsView canvas: drag-and-drop nodes, draw links, show cost labels, highlight paths/MST/failures.
+// QGraphicsView canvas: drag-and-drop nodes, draw links, show link properties, highlight paths/MST/failures.
 #pragma once
 #include <QGraphicsView>
 #include <QMap>
@@ -13,9 +13,9 @@ class QGraphicsScene;
 class RouterItem;
 
 // Plain copy of what is on the canvas. Later: feed this into NetworkService (ids may have gaps).
-struct RouterData { int id; QString name; QString ip; QPointF pos; };
+struct RouterData { int id; QString name; QString ip; QPointF pos; int queueCapacity; };
 struct DeviceData { int id; QString name; QString ip; DeviceType type; int gatewayRouter; QPointF pos; };
-struct LinkData   { int id; int a; int b; int cost; bool up; };
+struct LinkData   { int id; int a; int b; LinkSettings settings; bool up; };
 struct TopologySnapshot {
     QVector<RouterData> routers;
     QVector<DeviceData> devices;
@@ -37,7 +37,7 @@ public:
     int addRouter(QPointF pos);                                    // auto name/IP
     int addDevice(const QString& name, const QString& ip, DeviceType type, int gatewayRouter, QPointF pos);
     int addDevice(DeviceType type, int gatewayRouter, QPointF pos);  // auto name/IP
-    int addLink(int routerA, int routerB, int cost);
+    int addLink(int routerA, int routerB, LinkSettings settings);
     void clearAll();
     void loadDemo();                                               // 5 routers, 4 devices, 6 links
     TopologySnapshot snapshot() const;
@@ -54,6 +54,7 @@ signals:
     void logMessage(const QString& text);
     void statusHint(const QString& text);
     void topologyChanged();
+    void topologyCleared();
     void routingTableRequested(int routerId);
     void failLinkRequested(int linkId);
     void restoreLinkRequested(int linkId);
@@ -67,6 +68,7 @@ protected:
     void drawBackground(QPainter* p, const QRectF& rect) override;
 
 private:
+    void changeGateway(DeviceItem* device, RouterItem* router);
     void attachDevice(DeviceItem* device, RouterItem* router);
     bool identityAvailable(const QString& name, const QString& ip) const;
     void handleModeClick(QPointF scenePos, QGraphicsItem* hit);
@@ -75,14 +77,14 @@ private:
     void removeRouter(int id);
     void removeDevice(int id);
     void removeLink(int id);
-    void editCost(LinkItem* link);
+    void configureLink(NodeItem* a, NodeItem* b, LinkItem* existing = nullptr);
     LinkItem* findLink(int routerA, int routerB) const;
     int nearestRouter(QPointF pos) const;
     static QPointF snap(QPointF p);
 
     QGraphicsScene* scene_;
     Mode mode_ = Mode::Select;
-    RouterItem* pendingLinkStart_ = nullptr;
+    NodeItem* pendingLinkStart_ = nullptr;
 
     QMap<int, RouterItem*> routers_;
     QMap<int, DeviceItem*> devices_;

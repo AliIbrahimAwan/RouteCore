@@ -4,6 +4,10 @@
 #include <QActionGroup>
 #include <QGraphicsScene>
 #include <QInputDialog>
+#include <QDialogButtonBox>
+#include <QFormLayout>
+#include <QLabel>
+#include <QSpinBox>
 #include <QKeyEvent>
 #include <QMenu>
 #include <QMouseEvent>
@@ -31,12 +35,12 @@ void TopologyView::setMode(Mode m) {
     setDragMode(m == Mode::Select ? QGraphicsView::RubberBandDrag : QGraphicsView::NoDrag);
     viewport()->setCursor(m == Mode::Select ? Qt::ArrowCursor : Qt::CrossCursor);
     switch (m) {
-        case Mode::Select:    emit statusHint("Select: drag nodes, double-click a link to edit its cost, right-click for more, Del deletes"); break;
+        case Mode::Select:    emit statusHint("Select: drag nodes, double-click a link to configure it, right-click for more, Del deletes"); break;
         case Mode::AddRouter: emit statusHint("Click on empty space to place a router"); break;
         case Mode::AddPC:     emit statusHint("Click to place a PC (connects to the nearest router)"); break;
         case Mode::AddMobile: emit statusHint("Click to place a mobile (connects to the nearest router)"); break;
         case Mode::AddServer: emit statusHint("Click to place a server (connects to the nearest router)"); break;
-        case Mode::AddLink:   emit statusHint("Click a router, then another router to link them (Esc cancels)"); break;
+        case Mode::AddLink:   emit statusHint("Select two routers, or a device and its new gateway (Esc cancels)"); break;
     }
 }
 
@@ -79,12 +83,19 @@ int TopologyView::addRouter(QPointF pos) {
     return -1;
 }
 
+void TopologyView::changeGateway(DeviceItem* device, RouterItem* router) {
+    if (device->gatewayRouter() == router->id()) return;
+    attachDevice(device, router);
+    emit topologyChanged();
+    emit logMessage(QString("%1 now uses %2.").arg(device->name(), router->name()));
+}
+
 void TopologyView::attachDevice(DeviceItem* device, RouterItem* router) {
     if (auto* old = device->gatewayLink()) {
         old->detach();
         delete old;
     }
-    auto* cable = new LinkItem(-1, device, router, 0, true);
+    auto* cable = new LinkItem(-1, device, router, {}, true);
     scene_->addItem(cable);
     device->setGateway(router->id(), cable);
     device->setToolTip(QString("%1\nGateway: %2").arg(device->ip(), router->name()));
@@ -124,10 +135,11 @@ int TopologyView::addDevice(DeviceType type, int gatewayRouter, QPointF pos) {
     return -1;
 }
 
-int TopologyView::addLink(int a, int b, int cost) {
+int TopologyView::addLink(int a, int b, LinkSettings settings) {
+    if (!settings.valid()) return -1;
     if (a == b || !routers_.contains(a) || !routers_.contains(b) || findLink(a, b)) return -1;
     const int id = nextLinkId_++;
-    auto* link = new LinkItem(id, routers_[a], routers_[b], cost, false);
+    auto* link = new LinkItem(id, routers_[a], routers_[b], settings, false);
     scene_->addItem(link);
     links_.insert(id, link);
     emit topologyChanged();
@@ -165,6 +177,7 @@ void TopologyView::removeLink(int id) {
 void TopologyView::removeDevice(int id) {
     DeviceItem* d = devices_.take(id);
     if (!d) return;
+    if (pendingLinkStart_ == d) cancelPending();
     if (LinkItem* cable = d->gatewayLink()) {
         cable->detach();
         scene_->removeItem(cable);
@@ -212,6 +225,7 @@ void TopologyView::clearAll() {
     scene_->clear();        // deletes every item
     nextRouterId_ = nextDeviceId_ = nextLinkId_ = 0;
     deviceCounters_.clear();
+    emit topologyCleared();
     emit topologyChanged();
 }
 
@@ -226,22 +240,22 @@ void TopologyView::loadDemo() {
     addDevice("Phone1", "10.0.2.20", DeviceType::MOBILE, r2, {400, 20});
     addDevice("Server1", "10.0.5.30", DeviceType::SERVER, r5, {640, 300});
     addDevice("PC2", "10.0.3.11", DeviceType::PC, r3, {20, 400});
-    addLink(r1, r2, 4);
-    addLink(r1, r3, 2);
-    addLink(r2, r3, 1);
-    addLink(r2, r4, 5);
-    addLink(r3, r4, 8);
-    addLink(r4, r5, 3);
+    addLink(r1, r2, {200, 2500});
+    addLink(r1, r3, {100, 5000});
+    addLink(r2, r3, {50, 10000});
+    addLink(r2, r4, {250, 2000});
+    addLink(r3, r4, {400, 1250});
+    addLink(r4, r5, {150, 1000});
     emit logMessage("Demo topology loaded (5 routers, 4 devices, 6 links).");
 }
 
 TopologySnapshot TopologyView::snapshot() const {
     TopologySnapshot s;
-    for (auto* r : routers_) s.routers.append({r->id(), r->name(), r->ip(), r->scenePos()});
+    for (auto* r : routers_) s.routers.append({r->id(), r->name(), r->ip(), r->scenePos(), r->queueCapacity});
     for (auto* d : devices_)
         s.devices.append({d->id(), d->name(), d->ip(), d->deviceType(), d->gatewayRouter(), d->scenePos()});
     for (auto* l : links_)
-        s.links.append({l->id(), l->a()->id(), l->b()->id(), l->cost(), l->state() != LinkState::Failed});
+        s.links.append({l->id(), l->a()->id(), l->b()->id(), l->settings(), l->state() != LinkState::Failed});
     return s;
 }
 
@@ -317,24 +331,27 @@ void TopologyView::handleModeClick(QPointF p, QGraphicsItem* hit) {
             break;
         }
         case Mode::AddLink: {
-            auto* r = dynamic_cast<RouterItem*>(hit);
-            if (!r) break;
+            auto* node = dynamic_cast<NodeItem*>(hit);
+            if (!node) break;
             if (!pendingLinkStart_) {
-                pendingLinkStart_ = r;
-                r->setHighlighted(true);
-                emit statusHint("Now click the second router (Esc cancels)");
-            } else if (r == pendingLinkStart_) {
-                cancelPending();
+                pendingLinkStart_ = node;
+                node->setHighlighted(true);
+                emit statusHint("Choose the other endpoint (Esc cancels)");
+                break;
+            }
+            NodeItem* first = pendingLinkStart_;
+            setMode(Mode::AddLink);
+            if (first == node) break;
+            auto* a = dynamic_cast<RouterItem*>(first);
+            auto* b = dynamic_cast<RouterItem*>(node);
+            if (a && b) {
+                if (findLink(a->id(), b->id())) emit logMessage("These routers are already linked.");
+                else configureLink(a, b);
+            } else if (a || b) {
+                auto* device = dynamic_cast<DeviceItem*>(a ? node : first);
+                changeGateway(device, a ? a : b);
             } else {
-                RouterItem* a = pendingLinkStart_;
-                cancelPending();
-                if (findLink(a->id(), r->id())) { emit logMessage("These routers are already linked."); break; }
-                bool ok = false;
-                const int cost = QInputDialog::getInt(this, "Link cost", QString("Cost of %1 - %2:").arg(a->name(), r->name()),
-                                                      1, 1, 999, 1, &ok);
-                if (ok && addLink(a->id(), r->id(), cost) >= 0)
-                    emit logMessage(QString("Linked %1 - %2 (cost %3).").arg(a->name(), r->name()).arg(cost));
-                emit statusHint("Click a router, then another router to link them (Esc cancels)");
+                emit logMessage("Choose a router as the device gateway.");
             }
             break;
         }
@@ -344,21 +361,48 @@ void TopologyView::handleModeClick(QPointF p, QGraphicsItem* hit) {
 void TopologyView::mouseDoubleClickEvent(QMouseEvent* e) {
     if (mode_ == Mode::Select) {
         if (auto* l = dynamic_cast<LinkItem*>(scene_->itemAt(mapToScene(e->pos()), transform())))
-            if (!l->isDeviceLink()) { editCost(l); return; }
+            if (!l->isDeviceLink()) { configureLink(l->a(), l->b(), l); return; }
     }
     QGraphicsView::mouseDoubleClickEvent(e);
 }
 
-void TopologyView::editCost(LinkItem* l) {
-    bool ok = false;
-    const int cost = QInputDialog::getInt(this, "Link cost",
-                                          QString("Cost of %1 - %2:").arg(l->a()->name(), l->b()->name()),
-                                          l->cost(), 1, 999, 1, &ok);
-    if (ok && cost != l->cost()) {
-        l->setCost(cost);
-        emit logMessage(QString("Cost of %1 - %2 set to %3.").arg(l->a()->name(), l->b()->name()).arg(cost));
+void TopologyView::configureLink(NodeItem* a, NodeItem* b, LinkItem* existing) {
+    const LinkSettings initial = existing ? existing->settings() : LinkSettings{};
+    QDialog dialog(this);
+    dialog.setWindowTitle(QString("Link %1 - %2").arg(a->name(), b->name()));
+    QFormLayout form(&dialog);
+    QSpinBox distance, bandwidth;
+    distance.setRange(1, LinkSettings::maxDistanceM);
+    distance.setValue(initial.distanceM);
+    bandwidth.setRange(1, LinkSettings::referenceMbps);
+    bandwidth.setValue(initial.bandwidthMbps);
+    QLabel cost;
+    auto updateCost = [&] {
+        const LinkSettings settings{distance.value(), bandwidth.value()};
+        cost.setText(QString::number(settings.routingCost()));
+    };
+    connect(&bandwidth, &QSpinBox::valueChanged, &dialog, updateCost);
+    updateCost();
+    form.addRow("Cable length (m)", &distance);
+    form.addRow(QString("Bandwidth (1-%1 Mbps)").arg(LinkSettings::referenceMbps), &bandwidth);
+    form.addRow("Routing cost", &cost);
+    form.addRow("Fixed propagation", new QLabel(QString("%1 ms").arg(LinkSettings::propagationMs)));
+    QDialogButtonBox buttons(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
+    form.addRow(&buttons);
+    connect(&buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
+    connect(&buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+    if (dialog.exec() != QDialog::Accepted) return;
+
+    const LinkSettings settings{distance.value(), bandwidth.value()};
+    if (existing) {
+        existing->setSettings(settings);
         emit topologyChanged();
+    } else if (addLink(a->id(), b->id(), settings) < 0) {
+        return;
     }
+    emit logMessage(QString("%1 - %2: %3 m, %4 Mbps, routing cost %5.")
+                        .arg(a->name(), b->name()).arg(settings.distanceM)
+                        .arg(settings.bandwidthMbps).arg(settings.routingCost()));
 }
 
 void TopologyView::keyPressEvent(QKeyEvent* e) {
@@ -389,6 +433,15 @@ void TopologyView::contextMenuEvent(QContextMenuEvent* e) {
 
     if (auto* r = dynamic_cast<RouterItem*>(hit)) {
         const int id = r->id();
+        menu.addAction("Queue capacity...", [this, r] {
+            bool ok = false;
+            const int capacity = QInputDialog::getInt(this, r->name(),
+                "Waiting packets per outgoing link", r->queueCapacity, 1, 10000, 1, &ok);
+            if (!ok || capacity == r->queueCapacity) return;
+            r->queueCapacity = capacity;
+            emit topologyChanged();
+            emit logMessage(QString("%1: queue capacity %2 per outgoing link.").arg(r->name()).arg(capacity));
+        });
         menu.addAction("Show routing table", [this, id] { emit routingTableRequested(id); });
         menu.addAction("Delete router " + r->name(), [this, id] { removeRouter(id); });
     } else if (auto* d = dynamic_cast<DeviceItem*>(hit)) {
@@ -401,17 +454,14 @@ void TopologyView::contextMenuEvent(QContextMenuEvent* e) {
             action->setCheckable(true);
             action->setChecked(router->id() == d->gatewayRouter());
             connect(action, &QAction::triggered, this, [this, d, router] {
-                if (d->gatewayRouter() == router->id()) return;
-                attachDevice(d, router);
-                emit topologyChanged();
-                emit logMessage(QString("%1 now uses %2.").arg(d->name(), router->name()));
+                changeGateway(d, router);
             });
         }
         menu.addAction("Delete " + d->name(), [this, id] { removeDevice(id); });
     } else if (auto* l = dynamic_cast<LinkItem*>(hit); l && !l->isDeviceLink()) {
         const int id = l->id();
         const QString label = l->a()->name() + " - " + l->b()->name();
-        menu.addAction("Edit cost...", [this, l] { editCost(l); });
+        menu.addAction("Configure link...", [this, l] { configureLink(l->a(), l->b(), l); });
         if (l->state() == LinkState::Failed)
             menu.addAction("Restore link " + label, [this, id] { emit restoreLinkRequested(id); });
         else

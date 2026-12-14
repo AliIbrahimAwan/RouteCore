@@ -12,8 +12,8 @@ MstPanel::MstPanel(QWidget* parent) : QWidget(parent) {
     auto* clear = new QPushButton("Clear highlight");
 
     table_ = new QTableWidget(0, 6);
-    table_->setHorizontalHeaderLabels({"Algorithm", "Cost", "Edges", "Parts", "Ops", "ms"});
-    table_->horizontalHeader()->setSectionResizeMode(QHeaderView::Stretch);
+    table_->setHorizontalHeaderLabels({"Algorithm", "Cable (m)", "Edges", "Parts", "Ops", "ms"});
+    table_->horizontalHeader()->setSectionResizeMode(QHeaderView::ResizeToContents);
     table_->setEditTriggers(QAbstractItemView::NoEditTriggers);
     table_->setSelectionBehavior(QAbstractItemView::SelectRows);
 
@@ -30,13 +30,13 @@ MstPanel::MstPanel(QWidget* parent) : QWidget(parent) {
     connect(clear, &QPushButton::clicked, this, &MstPanel::clearHighlightRequested);
 }
 
-void MstPanel::setResult(const QString& algorithm, int totalCost, int edges, int components,
+void MstPanel::setResult(const QString& algorithm, int lengthM, int edges, int components,
                          long long operations, double millis) {
     int row = -1;
     for (int r = 0; r < table_->rowCount(); ++r)
         if (table_->item(r, 0)->text() == algorithm) row = r;
     if (row < 0) { row = table_->rowCount(); table_->insertRow(row); }
-    const QStringList cells = {algorithm, QString::number(totalCost), QString::number(edges),
+    const QStringList cells = {algorithm, QString::number(lengthM), QString::number(edges),
                                QString::number(components), QString::number(operations),
                                QString::number(millis, 'f', 3)};
     for (int c = 0; c < cells.size(); ++c) table_->setItem(row, c, new QTableWidgetItem(cells[c]));
