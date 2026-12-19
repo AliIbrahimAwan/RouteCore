@@ -68,6 +68,7 @@ protected:
     void drawBackground(QPainter* p, const QRectF& rect) override;
 
 private:
+    QString availableIp(int gateway) const;
     void changeGateway(DeviceItem* device, RouterItem* router);
     void attachDevice(DeviceItem* device, RouterItem* router);
     bool identityAvailable(const QString& name, const QString& ip) const;

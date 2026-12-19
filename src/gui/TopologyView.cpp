@@ -16,6 +16,8 @@
 #include <QtMath>
 #include "DeviceItem.h"
 #include "RouterItem.h"
+#include "model/Addressing.h"
+#include <QSet>
 
 TopologyView::TopologyView(QWidget* parent) : QGraphicsView(parent), scene_(new QGraphicsScene(this)) {
     scene_->setSceneRect(-1500, -1000, 3000, 2000);
@@ -63,6 +65,8 @@ bool TopologyView::identityAvailable(const QString& name, const QString& ip) con
 }
 
 int TopologyView::addRouter(const QString& name, const QString& ip, QPointF pos) {
+    const int subnet = ip.section('.', 2, 2).toInt();
+    if (subnet < 0 || subnet > 255 || ip != QString("192.168.%1.1").arg(subnet)) return -1;
     if (name.isEmpty() || ip.isEmpty() || !identityAvailable(name, ip)) return -1;
     const int id = nextRouterId_++;
     auto* item = new RouterItem(id, name, ip);
@@ -74,20 +78,40 @@ int TopologyView::addRouter(const QString& name, const QString& ip, QPointF pos)
 }
 
 int TopologyView::addRouter(QPointF pos) {
-    for (int n = nextRouterId_ + 1; n <= 255 * 254; ++n) {
-        const QString ip = QString("192.168.%1.%2").arg(1 + (n - 1) / 254).arg(1 + (n - 1) % 254);
-        const int id = addRouter(QString("R%1").arg(n), ip, pos);
-        if (id >= 0) return id;
+    int number = nextRouterId_ + 1;
+    while (!identityAvailable(QString("R%1").arg(number), {})) ++number;
+    const QString name = QString("R%1").arg(number);
+    for (int n = 1; n <= 256; ++n) {
+        const QString ip = QString("192.168.%1.1").arg(n % 256);
+        if (identityAvailable(name, ip)) return addRouter(name, ip, pos);
     }
-    emit logMessage("Router address pool exhausted.");
+    emit logMessage("All 256 LAN subnets are in use.");
     return -1;
+}
+
+QString TopologyView::availableIp(int gateway) const {
+    const auto prefix = routers_.value(gateway)->ip().section('.', 0, 2) + ".";
+    QSet<QString> used;
+    for (auto* device : devices_)
+        if (device->gatewayRouter() == gateway) used.insert(device->ip());
+    for (int host = 10; host <= 254; ++host) {
+        const auto candidate = prefix + QString::number(host);
+        if (!used.contains(candidate)) return candidate;
+    }
+    return {};
 }
 
 void TopologyView::changeGateway(DeviceItem* device, RouterItem* router) {
     if (device->gatewayRouter() == router->id()) return;
+    const QString ip = availableIp(router->id());
+    if (ip.isEmpty()) {
+        emit logMessage(QString("No free addresses on %1. Gateway unchanged.").arg(router->name()));
+        return;
+    }
+    device->setIp(ip);
     attachDevice(device, router);
     emit topologyChanged();
-    emit logMessage(QString("%1 now uses %2.").arg(device->name(), router->name()));
+    emit logMessage(QString("%1 now uses %2 with IP %3.").arg(device->name(), router->name(), ip));
 }
 
 void TopologyView::attachDevice(DeviceItem* device, RouterItem* router) {
@@ -105,6 +129,9 @@ int TopologyView::addDevice(const QString& name, const QString& ip, DeviceType t
                             int gatewayRouter, QPointF pos) {
     RouterItem* gw = routers_.value(gatewayRouter, nullptr);
     if (!gw || name.isEmpty() || ip.isEmpty() || !identityAvailable(name, ip)) return -1;
+    const int host = ip.section('.', 3, 3).toInt();
+    if (host < 2 || host > 254 || ip != gw->ip().section('.', 0, 2) + "." + QString::number(host))
+        return -1;
     const int id = nextDeviceId_++;
     auto* item = new DeviceItem(id, name, ip, type, gatewayRouter);
     item->setPos(snap(pos));
@@ -125,12 +152,8 @@ int TopologyView::addDevice(DeviceType type, int gatewayRouter, QPointF pos) {
     do {
         name = prefix + QString::number(++count);
     } while (!identityAvailable(name, QString()));
-    const int subnet = gatewayRouter + 1;
-    for (int host = 10; host <= 254; ++host) {
-        const QString ip = QString("10.%1.%2.%3").arg(subnet / 256).arg(subnet % 256).arg(host);
-        const int id = addDevice(name, ip, type, gatewayRouter, pos);
-        if (id >= 0) return id;
-    }
+    const QString ip = availableIp(gatewayRouter);
+    if (!ip.isEmpty()) return addDevice(name, ip, type, gatewayRouter, pos);
     emit logMessage("No free device addresses for this gateway.");
     return -1;
 }
@@ -138,6 +161,10 @@ int TopologyView::addDevice(DeviceType type, int gatewayRouter, QPointF pos) {
 int TopologyView::addLink(int a, int b, LinkSettings settings) {
     if (!settings.valid()) return -1;
     if (a == b || !routers_.contains(a) || !routers_.contains(b) || findLink(a, b)) return -1;
+    if (nextLinkId_ >= addressing::transitCapacity) {
+        emit logMessage("Transit address pool exhausted.");
+        return -1;
+    }
     const int id = nextLinkId_++;
     auto* link = new LinkItem(id, routers_[a], routers_[b], settings, false);
     scene_->addItem(link);
@@ -219,6 +246,7 @@ void TopologyView::deleteSelected() {
 
 void TopologyView::clearAll() {
     cancelPending();
+    scene_->clearSelection();
     routers_.clear();
     devices_.clear();
     links_.clear();
@@ -232,14 +260,14 @@ void TopologyView::clearAll() {
 void TopologyView::loadDemo() {
     clearAll();
     const int r1 = addRouter("R1", "192.168.1.1", {100, 100});
-    const int r2 = addRouter("R2", "192.168.1.2", {320, 100});
-    const int r3 = addRouter("R3", "192.168.1.3", {100, 300});
-    const int r4 = addRouter("R4", "192.168.1.4", {320, 300});
-    const int r5 = addRouter("R5", "192.168.1.5", {540, 200});
-    addDevice("PC1", "10.0.1.10", DeviceType::PC, r1, {20, 20});
-    addDevice("Phone1", "10.0.2.20", DeviceType::MOBILE, r2, {400, 20});
-    addDevice("Server1", "10.0.5.30", DeviceType::SERVER, r5, {640, 300});
-    addDevice("PC2", "10.0.3.11", DeviceType::PC, r3, {20, 400});
+    const int r2 = addRouter("R2", "192.168.2.1", {320, 100});
+    const int r3 = addRouter("R3", "192.168.3.1", {100, 300});
+    const int r4 = addRouter("R4", "192.168.4.1", {320, 300});
+    const int r5 = addRouter("R5", "192.168.5.1", {540, 200});
+    addDevice("PC1", "192.168.1.10", DeviceType::PC, r1, {20, 20});
+    addDevice("Phone1", "192.168.2.20", DeviceType::MOBILE, r2, {400, 20});
+    addDevice("Server1", "192.168.5.30", DeviceType::SERVER, r5, {640, 300});
+    addDevice("PC2", "192.168.3.11", DeviceType::PC, r3, {20, 400});
     addLink(r1, r2, {200, 2500});
     addLink(r1, r3, {100, 5000});
     addLink(r2, r3, {50, 10000});

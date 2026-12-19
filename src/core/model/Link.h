@@ -5,6 +5,6 @@ struct Link {
     int id = -1;
     int a = -1;       // router id
     int b = -1;       // router id
-    int cost = 1;
+    double cost = 1;
     bool up = true;
 };

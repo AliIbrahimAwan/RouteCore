@@ -6,13 +6,13 @@
 struct RouteEntry {
     int destRouter = NO_ID;
     int nextHop = NO_ID;           // router id to forward to (== destRouter if adjacent, self if dest is self)
-    int totalCost = INF_COST;
+    double totalCost = INF_COST;
 };
 
 class RoutingTable {
 public:
     void clear();
-    void set(int destRouter, int nextHop, int totalCost);
+    void set(int destRouter, int nextHop, double totalCost);
     bool lookup(int destRouter, RouteEntry& out) const;   // false if no route
     const std::vector<RouteEntry>& entries() const;
 
