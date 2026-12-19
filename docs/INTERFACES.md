@@ -22,6 +22,19 @@
 `Device --(gateway)--> Router --> ... --> Router --(gateway)--> Device`
 Routing tables are router-to-router only. The simulator looks up the destination device's gateway router, then follows `RoutingTable` entries hop by hop.
 
+## Core network model
+
+- Create nodes and links through Network. Invalid additions return NO_ID. Router and device IDs
+  are separate and dense. Name and IP lookups include both types. Transit IPs resolve to routers.
+- addRouter(name) and addDevice(name, type, gateway) allocate addresses automatically.
+  Explicit addresses follow the GUI subnet rules. changeGateway renews the device lease.
+- addLink(a, b, LinkSettings{distanceM, bandwidthMbps}) stores physical settings and derives
+  a fractional cost. The numeric overload accepts a legacy routing cost without physical settings.
+- Each link creates one outgoing FIFO per endpoint. Router::setQueueCapacity accepts 1 to 10000
+  packets per FIFO and rejects shrinking below occupancy. enqueueForLink returns false on overflow.
+- Call recomputeRoutingTables after topology or link-state changes. The table contains a zero-cost
+  self route and a next hop for each reachable router. lookup returns false for unreachable IDs.
+
 ## Topology file format
 See the comment in `src/core/io/TopologyIO.h`. Example: `data/sample_with_devices.txt`.
 

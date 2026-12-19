@@ -19,9 +19,16 @@ int Graph::addEdge(int a, int b, double cost) {
     if (a < 0 || b < 0 || a >= nodeCount() || b >= nodeCount() || a == b ||
         !std::isfinite(cost) || cost < 0) return -1;
     const int id = edgeCount();
-    links_.push_back({id, a, b, cost, true});
+    links_.push_back({id, a, b, cost, true, std::nullopt});
     adj_[a].push_back({b, id});
     adj_[b].push_back({a, id});
+    return id;
+}
+
+int Graph::addEdge(int a, int b, LinkSettings settings) {
+    if (!settings.valid()) return -1;
+    const int id = addEdge(a, b, settings.routingCost());
+    if (id >= 0) links_[id].settings = settings;
     return id;
 }
 

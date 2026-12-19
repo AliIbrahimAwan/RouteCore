@@ -65,8 +65,7 @@ bool TopologyView::identityAvailable(const QString& name, const QString& ip) con
 }
 
 int TopologyView::addRouter(const QString& name, const QString& ip, QPointF pos) {
-    const int subnet = ip.section('.', 2, 2).toInt();
-    if (subnet < 0 || subnet > 255 || ip != QString("192.168.%1.1").arg(subnet)) return -1;
+    if (!addressing::validGateway(ip.toStdString())) return -1;
     if (name.isEmpty() || ip.isEmpty() || !identityAvailable(name, ip)) return -1;
     const int id = nextRouterId_++;
     auto* item = new RouterItem(id, name, ip);
@@ -129,9 +128,7 @@ int TopologyView::addDevice(const QString& name, const QString& ip, DeviceType t
                             int gatewayRouter, QPointF pos) {
     RouterItem* gw = routers_.value(gatewayRouter, nullptr);
     if (!gw || name.isEmpty() || ip.isEmpty() || !identityAvailable(name, ip)) return -1;
-    const int host = ip.section('.', 3, 3).toInt();
-    if (host < 2 || host > 254 || ip != gw->ip().section('.', 0, 2) + "." + QString::number(host))
-        return -1;
+    if (!addressing::validDevice(ip.toStdString(), gw->ip().toStdString())) return -1;
     const int id = nextDeviceId_++;
     auto* item = new DeviceItem(id, name, ip, type, gatewayRouter);
     item->setPos(snap(pos));
