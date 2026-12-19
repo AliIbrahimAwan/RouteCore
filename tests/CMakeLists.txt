@@ -15,6 +15,7 @@ add_executable(router_tests
     test_hashtable.cpp
     test_disjointset.cpp
     test_queue.cpp
+    test_sorting.cpp
     test_graph.cpp
     test_dijkstra.cpp
     test_mst.cpp
