@@ -49,6 +49,13 @@ public:
 
     // ---- packet simulation ----
     int sendPacket(int srcDevice, int dstDevice);
+    int sendPackets(const PacketRequest& request);
+    bool setQueueCapacity(int routerId, int capacity);
+    void setLinkUp(int linkId, bool up);
+    const SimulationStats& stats() const;
+    double nextDelayMs() const { return sim_.nextDelayMs(); }
+    std::vector<PacketMotion> motions() const { return sim_.motions(); }
+    const std::vector<Packet>& delivered() const;
     void step();
     void resetSimulation();
     bool simulationIdle() const;

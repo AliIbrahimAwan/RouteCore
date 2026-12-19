@@ -6,10 +6,12 @@
 
 enum class EventType {
     PacketSent, PacketHop, PacketDelivered, PacketDroppedTtl, PacketDroppedNoRoute,
+    PacketQueued, TransmissionStarted, PacketDroppedQueueFull, PacketDroppedLinkDown,
     LinkFailed, LinkRestored, RoutingRecomputed, Info
 };
 
 struct Event {
+    double timeMs = 0;
     int tick = 0;
     EventType type = EventType::Info;
     std::string text;            // human-readable line for the console
@@ -17,7 +19,7 @@ struct Event {
 
 class EventLog {
 public:
-    void add(int tick, EventType type, const std::string& text);
+    void add(int tick, EventType type, const std::string& text, double timeMs = 0);
     const std::vector<Event>& all() const;
     void clear();
     void setListener(std::function<void(const Event&)> fn);   // GUI hooks in here

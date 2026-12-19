@@ -1,5 +1,6 @@
 // Implementation of PacketPanel.h.
 #include "PacketPanel.h"
+#include "model/Link.h"
 #include <QComboBox>
 #include <QFormLayout>
 #include <QHBoxLayout>
@@ -18,12 +19,9 @@ PacketPanel::PacketPanel(QWidget* parent) : QWidget(parent) {
     speed_ = new QSlider(Qt::Horizontal);
     speed_->setRange(100, 1500);
     speed_->setValue(500);
-    speedLabel_ = new QLabel("500 ms / playback step");
+    speedLabel_ = new QLabel("500 ms playback interval (max)");
     statistics_ = new QLabel;
     statistics_->setWordWrap(true);
-    statistics_->setText("Simulation time: --   Sent: --   Delivered: --\n"
-                         "Queued: --   In transit: --   Dropped: --\nAverage delay: --");
-
     auto* form = new QFormLayout;
     form->addRow("From device:", src_);
     form->addRow("To device:", dst_);
@@ -46,7 +44,7 @@ PacketPanel::PacketPanel(QWidget* parent) : QWidget(parent) {
     buttons->addWidget(play_);
     auto* reset = new QPushButton("Reset");
     buttons->addWidget(reset);
-    connect(reset, &QPushButton::clicked, this, &PacketPanel::resetPlayback);
+    connect(reset, &QPushButton::clicked, this, &PacketPanel::resetRequested);
 
     auto* lay = new QVBoxLayout(this);
     lay->addLayout(form);
@@ -58,24 +56,40 @@ PacketPanel::PacketPanel(QWidget* parent) : QWidget(parent) {
     lay->addWidget(speed_);
     lay->addWidget(speedLabel_);
     lay->addWidget(statistics_);
+    lay->addWidget(new QLabel("Segment color identifies the packet.\nLonger segments carry more bytes."));
     lay->addStretch();
 
-    timer_.setInterval(speed_->value());
-    connect(&timer_, &QTimer::timeout, this, &PacketPanel::stepRequested);
-    connect(speed_, &QSlider::valueChanged, this, [this](int ms) {
-        timer_.setInterval(ms);
-        speedLabel_->setText(QString("%1 ms / playback step").arg(ms));
+    timer_.setInterval(16);
+    timer_.setTimerType(Qt::PreciseTimer);
+    connect(&timer_, &QTimer::timeout, this, [this] {
+        double remaining = elapsed_.restart();
+        // Carry unused frame time across closely spaced simulation events.
+        while (timer_.isActive()) {
+            const double duration = speed_->value() * durationScale_;
+            const double left = (1.0 - progress_) * duration;
+            if (remaining < left) {
+                progress_ += remaining / duration;
+                break;
+            }
+            remaining -= left;
+            progress_ = 0;
+            emit stepRequested();
+        }
+        emit playbackProgress(progress_);
     });
-    connect(step_, &QPushButton::clicked, this, &PacketPanel::stepRequested);
+    connect(speed_, &QSlider::valueChanged, this, [this](int ms) {
+        speedLabel_->setText(QString("%1 ms playback interval (max)").arg(ms));
+    });
+    connect(step_, &QPushButton::clicked, this, [this] {
+        progress_ = 0;
+        emit stepRequested();
+    });
     connect(play_, &QPushButton::clicked, this, &PacketPanel::togglePlay);
     connect(count_, &QSpinBox::valueChanged, this, &PacketPanel::updateCapacity);
     connect(src_, &QComboBox::currentIndexChanged, this, &PacketPanel::updateCapacity);
     connect(dst_, &QComboBox::currentIndexChanged, this, &PacketPanel::updateCapacity);
-    updateCapacity();
+    setStats({});
     connect(send_, &QPushButton::clicked, this, [this] {
-        // Reserve the whole batch until the simulator can report completions.
-        pendingPackets_ += count_->value();
-        updateCapacity();
         emit sendRequested({src_->currentData().toInt(), dst_->currentData().toInt(),
                             sizeBytes_->value(), count_->value(), interval_->value(), ttl_->value()});
     });
@@ -108,16 +122,41 @@ void PacketPanel::updateCapacity() {
                             : QString("%1 slots left. Reduce count or reset.").arg(remaining));
 }
 
-void PacketPanel::resetPlayback() {
-    pendingPackets_ = 0;
+void PacketPanel::setNextDelay(double simulationMs) {
+    // Keep short bursts visible and skip long stretches of idle simulation time.
+    durationScale_ = qBound(0.08, simulationMs / LinkSettings::propagationMs, 1.0);
+    progress_ = 0;
+}
+
+void PacketPanel::setStats(const SimulationStats& stats) {
+    pendingPackets_ = stats.active();
     updateCapacity();
-    stopPlaying();
+    if (!pendingPackets_) {
+        progress_ = 0;
+        stopPlaying();
+    }
+    step_->setEnabled(pendingPackets_ > 0);
+    play_->setEnabled(pendingPackets_ > 0);
+    statistics_->setText(QString("Time: %1 ms    Scheduled: %2\nSent: %3    Delivered: %4    Dropped: %5\n"
+                                 "Queued: %6    Sending: %7    In transit: %8\nAverage delay: %9 ms")
+        .arg(stats.timeMs, 0, 'f', 6).arg(stats.scheduled).arg(stats.sent).arg(stats.delivered)
+        .arg(stats.dropped).arg(stats.queued).arg(stats.transmitting).arg(stats.inTransit)
+        .arg(stats.averageDelayMs(), 0, 'f', 6));
+}
+
+void PacketPanel::resetPlayback() {
+    setStats({});
     speed_->setValue(500);
 }
 
 void PacketPanel::togglePlay() {
     const bool start = !timer_.isActive();
-    if (start) timer_.start(); else timer_.stop();
+    if (start) {
+        elapsed_.start();
+        timer_.start();
+    } else {
+        timer_.stop();
+    }
     play_->setText(start ? "Pause" : "Play");
     emit playToggled(start);
 }

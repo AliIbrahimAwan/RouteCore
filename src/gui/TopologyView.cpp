@@ -288,7 +288,7 @@ TopologySnapshot TopologyView::snapshot() const {
 void TopologyView::setLinkState(int linkId, LinkState state) {
     if (LinkItem* l = links_.value(linkId, nullptr)) {
         l->setState(state);
-        emit topologyChanged();
+        emit topologyChanged(linkId);
     }
 }
 
@@ -502,6 +502,94 @@ void TopologyView::contextMenuEvent(QContextMenuEvent* e) {
         menu.addAction("Clear highlights", [this] { resetHighlights(); });
     }
     menu.exec(e->globalPos());
+}
+
+void TopologyView::setMotions(std::vector<PacketMotion> motions) {
+    segments_.clear();
+    segments_.resize(motions.size());
+    QSet<QPair<int, int>> directions;
+    for (const auto& packet : motions) directions.insert({packet.from, packet.to});
+
+    // Fit each direction independently. Precompute both frames so painting only interpolates.
+    for (std::size_t first = 0; first < motions.size();) {
+        const int from = motions[first].from;
+        const int to = motions[first].to;
+        const bool duplex = directions.contains({to, from});
+        auto end = first;
+        while (end < motions.size() && motions[end].from == from && motions[end].to == to)
+            ++end;
+
+        for (int frame = 0; frame < 2; ++frame) {
+            double occupied = 0;
+            for (auto i = first; i < end; ++i) {
+                const auto& packet = motions[i];
+                auto& segment = segments_[i];
+                segment.from = from;
+                segment.to = to;
+                segment.packetId = packet.packetId;
+                segment.duplex = duplex;
+                const double progress = frame ? packet.end : packet.start;
+                // Compress the 1..65535 byte range while keeping small packets visible.
+                const double length = 0.045 + 0.38 * qSqrt(packet.sizeBytes / 65535.0);
+                const double serialized = qMin(1.0, progress * 4);
+                const double visible = progress == 1 ? 0 : length * serialized;
+                segment.tail[frame] = occupied;
+                occupied += visible;
+                segment.head[frame] = occupied;
+            }
+            const double scale = occupied > 0.85 ? 0.85 / occupied : 1.0;
+            const double freeSpace = 1 - occupied * scale;
+            for (auto i = first; i < end; ++i) {
+                const double progress = frame ? motions[i].end : motions[i].start;
+                const double offset = freeSpace * qMax(0.0, (progress - 0.25) / 0.75);
+                auto& segment = segments_[i];
+                segment.tail[frame] = segment.tail[frame] * scale + offset;
+                segment.head[frame] = segment.head[frame] * scale + offset;
+                // Slide into the destination at full length, clipping the leading edge there.
+                if (frame == 1 && progress == 1)
+                    segment.head[1] += segment.head[0] - segment.tail[0];
+            }
+        }
+        first = end;
+    }
+    progress_ = 0;
+    viewport()->update();
+}
+
+void TopologyView::setPlaybackProgress(double fraction) {
+    progress_ = fraction;
+    if (!segments_.empty()) viewport()->update();
+}
+
+void TopologyView::drawForeground(QPainter* painter, const QRectF&) {
+    static const QColor colors[] = {
+        QColor("#00e6ff"), QColor("#ffb020"), QColor("#ff58bc"),
+        QColor("#52f58a"), QColor("#bf9aff"), QColor("#ff634f")
+    };
+    painter->save();
+    painter->setRenderHint(QPainter::Antialiasing);
+    for (const auto& segment : segments_) {
+        const auto* from = routers_.value(segment.from);
+        const auto* to = routers_.value(segment.to);
+        if (!from || !to) continue;
+        QLineF line(from->scenePos(), to->scenePos());
+        const double length = line.length();
+        if (length < 1) continue;
+        if (segment.duplex) line.translate(2.0 * (line.normalVector().unitVector().p2() - line.p1()));
+        const double inset = qMin(0.36, 34.0 / length);
+        auto position = [&](const double endpoints[2]) {
+            const double t = endpoints[0] + (endpoints[1] - endpoints[0]) * progress_;
+            return inset + (1 - 2 * inset) * qMin(1.0, t);
+        };
+        const double tail = position(segment.tail);
+        const double head = position(segment.head);
+        if (head <= tail) continue;
+        const double gap = qMin(0.75 / length, (head - tail) * 0.08);
+        painter->setPen(QPen(colors[segment.packetId % 6], segment.duplex ? 3.0 : 5.5,
+                             Qt::SolidLine, Qt::FlatCap));
+        painter->drawLine(line.pointAt(tail + gap), line.pointAt(head - gap));
+    }
+    painter->restore();
 }
 
 void TopologyView::drawBackground(QPainter* p, const QRectF& rect) {

@@ -1,6 +1,6 @@
 // Implementation of MainWindow.h.
 #include "MainWindow.h"
-#include "NetworkService.h"
+#include <algorithm>
 #include "model/Addressing.h"
 #include <QScrollArea>
 #include <QAction>
@@ -79,7 +79,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
 
     view_->loadDemo();
     log_->info("Welcome! Use the toolbar to add routers, devices and links. Right-click items for more.");
-    log_->todo("Simulation buttons will work after the core is connected.");
+    log_->info("Step advances to the next event time. Editing the topology resets traffic.");
 }
 
 void MainWindow::showEvent(QShowEvent* e) {
@@ -157,8 +157,37 @@ void MainWindow::connectSignals() {
     connect(view_, &TopologyView::failLinkRequested, this, &MainWindow::onFailLink);
     connect(view_, &TopologyView::restoreLinkRequested, this, &MainWindow::onRestoreLink);
 
-    connect(view_, &TopologyView::topologyCleared, packets_, &PacketPanel::resetPlayback);
+    connect(view_, &TopologyView::topologyChanged, this, [this](int changedLink) {
+        if (changedLink != NO_ID) {
+            for (const auto& link : view_->snapshot().links) {
+                if (link.id != changedLink) continue;
+                if (networkReady_) {
+                    service_.setLinkUp(linkIds_.value(link.id), link.up);
+                    updateSimulation();
+                } else {
+                    log_->info(QString("Link %1 %2").arg(link.id).arg(link.up ? "restored" : "failed"));
+                }
+                break;
+            }
+            return;
+        }
+        if (!networkReady_) return;
+        if (!service_.simulationIdle()) log_->warn("Topology changed. Simulation reset.");
+        networkReady_ = false;
+        shownEvents_ = 0;
+        service_.clear();
+        view_->setMotions({});
+        packets_->resetPlayback();
+    });
+    connect(packets_, &PacketPanel::resetRequested, this, [this] {
+        service_.resetSimulation();
+        shownEvents_ = 0;
+        view_->setMotions({});
+        packets_->resetPlayback();
+        log_->info("Simulation reset.");
+    });
     connect(packets_, &PacketPanel::sendRequested, this, &MainWindow::onSendPacket);
+    connect(packets_, &PacketPanel::playbackProgress, view_, &TopologyView::setPlaybackProgress);
     connect(packets_, &PacketPanel::stepRequested, this, &MainWindow::onStep);
 
     connect(mst_, &MstPanel::runPrimRequested, this, [this] { onMst("Prim"); });
@@ -242,50 +271,85 @@ void MainWindow::refreshPanels() {
 }
 
 // ------------------------------------------------------------------ handlers
+bool MainWindow::prepareNetwork() {
+    if (networkReady_) return true;
+    const auto snapshot = view_->snapshot();
+    service_.clear();
+    canvasRouters_.clear();
+    deviceIds_.clear();
+    linkIds_.clear();
+    QHash<int, int> routers;
+    for (const auto& router : snapshot.routers) {
+        const int id = service_.addRouter(router.name.toStdString(), router.ip.toStdString(),
+                                          router.pos.x(), router.pos.y());
+        if (id == NO_ID || !service_.setQueueCapacity(id, router.queueCapacity)) return false;
+        routers.insert(router.id, id);
+        canvasRouters_.append(router.id);
+    }
+    for (const auto& device : snapshot.devices) {
+        const int id = service_.addDevice(device.name.toStdString(), device.ip.toStdString(),
+            device.type, routers.value(device.gatewayRouter, NO_ID), device.pos.x(), device.pos.y());
+        if (id == NO_ID) return false;
+        deviceIds_.insert(device.id, id);
+    }
+    for (const auto& link : snapshot.links) {
+        const int id = service_.addLink(routers.value(link.a, NO_ID), routers.value(link.b, NO_ID),
+                                        link.settings, link.up);
+        if (id == NO_ID) return false;
+        linkIds_.insert(link.id, id);
+    }
+    networkReady_ = true;
+    return true;
+}
+
+void MainWindow::updateSimulation() {
+    packets_->setStats(service_.stats());
+    packets_->setNextDelay(service_.nextDelayMs());
+    auto motions = service_.motions();
+    for (auto& motion : motions) {
+        motion.from = canvasRouters_.at(motion.from);
+        motion.to = canvasRouters_.at(motion.to);
+    }
+    view_->setMotions(std::move(motions));
+    const auto& events = service_.log().all();
+    // Bound rendering work for large simultaneous bursts.
+    const auto end = std::min(events.size(), shownEvents_ + 50);
+    for (; shownEvents_ < end; ++shownEvents_) {
+        const auto& event = events[shownEvents_];
+        log_->info(QString("[%1 ms] %2").arg(event.timeMs, 0, 'f', 6)
+                       .arg(QString::fromStdString(event.text)));
+    }
+    if (shownEvents_ < events.size()) {
+        log_->info(QString("%1 additional events at this step.").arg(events.size() - shownEvents_));
+        shownEvents_ = events.size();
+    }
+}
+
 void MainWindow::onSendPacket(PacketRequest request) {
-    if (request.source == request.destination) {
-        log_->warn("Pick two different devices.");
+    if (!prepareNetwork()) {
+        log_->error("Unable to build the simulation network.");
         return;
     }
-    // TODO(core): submit the batch when NetworkService supports timed requests.
-    log_->todo(QString("Device %1 to %2: %3 packet(s), %4 bytes each, %5 ms interval, TTL %6.")
-                   .arg(request.source).arg(request.destination).arg(request.count)
-                   .arg(request.sizeBytes).arg(request.intervalMs).arg(request.ttl));
+    request.source = deviceIds_.value(request.source, NO_ID);
+    request.destination = deviceIds_.value(request.destination, NO_ID);
+    if (service_.sendPackets(request) == NO_ID) {
+        log_->warn("Check the two endpoints and remaining packet capacity.");
+        return;
+    }
+    log_->info(QString("Scheduled %1 packet(s). Use Step or Play.").arg(request.count));
+    updateSimulation();
 }
 
 void MainWindow::onStep() {
-    // TODO(core): service_.step(); update simulation statistics; view_->highlightPath(...)
-    if (!warnedStep_) {
-        warnedStep_ = true;
-        log_->todo("NetworkService::step() (this note is shown once)");
-    }
+    service_.step();
+    updateSimulation();
 }
 
 void MainWindow::onMst(const QString& which) {
     const auto snapshot = view_->snapshot();
-    if (snapshot.routers.isEmpty()) {
-        log_->warn("Add a router before planning cabling.");
+    if (snapshot.routers.isEmpty() || !prepareNetwork()) {
+        log_->warn("Add a valid router network before planning cabling.");
         return;
-    }
-
-    // Canvas IDs can have gaps after deletion. Preserve insertion order for the reverse mapping.
-    NetworkService service;
-    QHash<int, int> ids;
-    for (const auto& router : snapshot.routers) {
-        const int id = service.addRouter(router.name.toStdString(), router.ip.toStdString(),
-                                         router.pos.x(), router.pos.y());
-        if (id == NO_ID) {
-            log_->error("Invalid router: " + router.name);
-            return;
-        }
-        ids.insert(router.id, id);
-    }
-    for (const auto& link : snapshot.links) {
-        if (service.addLink(ids.value(link.a, NO_ID), ids.value(link.b, NO_ID),
-                            link.settings, link.up) == NO_ID) {
-            log_->error(QString("Invalid link %1.").arg(link.id));
-            return;
-        }
     }
 
     auto showRow = [this](const QString& algorithm, const MstResult& result) {
@@ -294,7 +358,7 @@ void MainWindow::onMst(const QString& which) {
     };
     MstResult plan;
     if (which == "both") {
-        const auto comparison = service.runMstComparison();
+        const auto comparison = service_.runMstComparison();
         showRow("Prim", comparison.prim);
         showRow("Kruskal", comparison.kruskal);
         if (!comparison.sameTotalCost ||
@@ -306,7 +370,7 @@ void MainWindow::onMst(const QString& which) {
         plan = comparison.prim;
         log_->ok("Both algorithms agree on cable length. Showing Prim's links.");
     } else {
-        plan = which == "Prim" ? service.runPrim() : service.runKruskal();
+        plan = which == "Prim" ? service_.runPrim() : service_.runKruskal();
         showRow(which, plan);
     }
 
@@ -319,17 +383,8 @@ void MainWindow::onMst(const QString& which) {
                        .arg(plan.componentCount));
 }
 
-void MainWindow::onFailLink(int linkId) {
-    // TODO(core): ReachabilityReport rep = service_.failLink(linkId); failures_->setReport(...)
-    view_->setLinkState(linkId, LinkState::Failed);
-    log_->warn(QString("Link %1 marked as failed.").arg(linkId));
-}
-
-void MainWindow::onRestoreLink(int linkId) {
-    // TODO(core): ReachabilityReport rep = service_.restoreLink(linkId); failures_->setReport(...)
-    view_->setLinkState(linkId, LinkState::Normal);
-    log_->ok(QString("Link %1 restored.").arg(linkId));
-}
+void MainWindow::onFailLink(int linkId) { view_->setLinkState(linkId, LinkState::Failed); }
+void MainWindow::onRestoreLink(int linkId) { view_->setLinkState(linkId, LinkState::Normal); }
 
 void MainWindow::onShowRoutingTable(int routerId) {
     const auto snapshot = view_->snapshot();

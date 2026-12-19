@@ -35,6 +35,22 @@ Routing tables are router-to-router only. The simulator looks up the destination
 - Call recomputeRoutingTables after topology or link-state changes. The table contains a zero-cost
   self route and a next hop for each reachable router. lookup returns false for unreachable IDs.
 
+## Packet simulation
+
+- sendPackets accepts a PacketRequest and returns the first ID, or NO_ID for an invalid batch.
+  Up to 10000 packets can be active, including scheduled injections. Step processes one timestamp.
+  Transmission completions precede arrivals and injections, with packet IDs breaking ties.
+- The indexed heap schedules events in picoseconds. Delivery time starts at injection.
+  Each direction has a transmitter and a bounded FIFO of waiting packets. Serialization takes
+  sizeBytes * 8 / (bandwidthMbps * 1000) ms. Cost-only links default to 100 Mbps.
+  Propagation adds 5 ms after serialization and leaves the transmitter free.
+- TTL is the allowed number of inter-router hops. A packet may reach its destination with zero
+  remaining hops. Devices on the same gateway deliver immediately. Processing delay is zero.
+- Use setLinkUp during simulation. A failure drops packets transmitting or propagating on the
+  link, then reroutes waiting packets. Other topology edits reset the GUI simulation.
+- Reset clears simulation time, packets, queues, statistics and core event history. The GUI
+  displays the first 50 events per update plus an overflow count. EventLog retains the full run.
+
 ## Cabling comparison
 
 Prim and Kruskal use active router links. Configured links contribute meters and legacy
