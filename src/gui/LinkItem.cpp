@@ -53,7 +53,7 @@ QPainterPath LinkItem::shape() const {
 void LinkItem::paint(QPainter* p, const QStyleOptionGraphicsItem* opt, QWidget*) {
     p->setRenderHint(QPainter::Antialiasing);
 
-    QPen pen(QColor("#718096"), 2);
+    QPen pen(QColor("#142e56"), 8, Qt::SolidLine, Qt::RoundCap);
     if (deviceLink_) {
         pen = QPen(QColor("#a0aec0"), 1.5, Qt::DashLine);
     } else {
@@ -64,7 +64,7 @@ void LinkItem::paint(QPainter* p, const QStyleOptionGraphicsItem* opt, QWidget*)
             case LinkState::Path:   pen = QPen(QColor("#ff9f1a"), 5); break;
         }
         if (opt->state & QStyle::State_Selected) {
-            p->setPen(QPen(QColor("#93c5fd"), 8));
+            p->setPen(QPen(QColor("#93c5fd"), 12));
             p->drawLine(line_);
         }
     }

@@ -20,6 +20,32 @@ int NetworkService::addLink(int a, int b, LinkSettings settings, bool up) {
     return id;
 }
 
+int NetworkService::addDevice(const std::string& name, const std::string& ip, DeviceType type,
+                              int gateway, double x, double y) {
+    return net_.addDevice(name, ip, type, gateway, x, y);
+}
+
+void NetworkService::clear() {
+    sim_.reset();
+    net_.clear();
+}
+
+bool NetworkService::setQueueCapacity(int routerId, int capacity) {
+    return net_.router(routerId).setQueueCapacity(capacity);
+}
+
+void NetworkService::recomputeRoutes() { net_.recomputeRoutingTables(); }
+const RoutingTable& NetworkService::routingTable(int id) const { return net_.router(id).table; }
+int NetworkService::sendPacket(int src, int dst) { return sim_.sendPacket(src, dst); }
+int NetworkService::sendPackets(const PacketRequest& request) { return sim_.sendPackets(request); }
+void NetworkService::step() { sim_.step(); }
+void NetworkService::resetSimulation() { sim_.reset(); }
+bool NetworkService::simulationIdle() const { return sim_.idle(); }
+const SimulationStats& NetworkService::stats() const { return sim_.stats(); }
+const std::vector<Packet>& NetworkService::delivered() const { return sim_.delivered(); }
+void NetworkService::setLinkUp(int linkId, bool up) { sim_.setLinkUp(linkId, up); }
+EventLog& NetworkService::log() { return log_; }
+
 const Network& NetworkService::network() const { return net_; }
 
 MstResult NetworkService::runPrim() const { return primMst(net_.graph()); }

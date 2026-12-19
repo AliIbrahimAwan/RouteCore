@@ -13,6 +13,7 @@ add_library(routercore STATIC
     model/RoutingTable.cpp
     model/Network.cpp
     sim/Simulator.cpp
+    sim/EventLog.cpp
     sim/FailureManager.cpp
     io/TopologyIO.cpp
 )

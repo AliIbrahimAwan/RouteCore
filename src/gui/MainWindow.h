@@ -1,13 +1,14 @@
 // Main window: lays out the canvas, toolbar, side panels and log, and routes their signals.
 #pragma once
 #include <QMainWindow>
+#include <QHash>
+#include "NetworkService.h"
 
 class QLabel;
 class FailurePanel;
 class LogConsole;
 class MstPanel;
 class PacketPanel;
-struct PacketRequest;
 class QActionGroup;
 class TopologyView;
 
@@ -26,7 +27,8 @@ private:
     void refreshProperties();
     void refreshPanels();                 // rebuilds device/link lists from the canvas
 
-    // Handlers. Each one has a TODO(core) marker where NetworkService must be called.
+    bool prepareNetwork();
+    void updateSimulation();
     void onSendPacket(PacketRequest request);
     void onStep();
     void onMst(const QString& which);
@@ -48,7 +50,10 @@ private:
     FailurePanel* failures_;
     QActionGroup* modeGroup_;
     bool firstShow_ = true;
-    bool warnedStep_ = false;
-
-    // TODO(core): NetworkService service_;   // add once the core classes are implemented
+    NetworkService service_;
+    bool networkReady_ = false;
+    QVector<int> canvasRouters_;
+    QHash<int, int> deviceIds_;
+    QHash<int, int> linkIds_;
+    std::size_t shownEvents_ = 0;
 };

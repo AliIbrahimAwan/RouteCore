@@ -9,6 +9,7 @@
 struct OutgoingQueue {
     int linkId;
     Queue<Packet> packets;
+    bool transmitting = false;
 };
 
 struct Router {

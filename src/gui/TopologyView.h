@@ -7,6 +7,7 @@
 #include <QVector>
 #include "LinkItem.h"
 #include "model/DeviceType.h"
+#include "model/Packet.h"
 
 class DeviceItem;
 class QGraphicsScene;
@@ -48,13 +49,15 @@ public:
     void highlightPath(const QVector<int>& routerIds);             // orange path along these routers
     void clearMstHighlights();
     void resetHighlights();                                        // keeps failed links failed
+    void setMotions(std::vector<PacketMotion> motions);
+    void setPlaybackProgress(double fraction);
     void fitAll();
 
 signals:
     void modeChanged(Mode mode);
     void logMessage(const QString& text);
     void statusHint(const QString& text);
-    void topologyChanged();
+    void topologyChanged(int changedLink = -1);
     void topologyCleared();
     void routingTableRequested(int routerId);
     void failLinkRequested(int linkId);
@@ -66,6 +69,7 @@ protected:
     void keyPressEvent(QKeyEvent* e) override;
     void wheelEvent(QWheelEvent* e) override;
     void contextMenuEvent(QContextMenuEvent* e) override;
+    void drawForeground(QPainter* painter, const QRectF& rect) override;
     void drawBackground(QPainter* p, const QRectF& rect) override;
 
 private:
@@ -84,6 +88,13 @@ private:
     int nearestRouter(QPointF pos) const;
     static QPointF snap(QPointF p);
 
+    struct Segment {
+        int from, to, packetId;
+        double tail[2], head[2]; // endpoints at the current and next simulation events
+        bool duplex;
+    };
+    std::vector<Segment> segments_;
+    double progress_ = 0;
     QGraphicsScene* scene_;
     Mode mode_ = Mode::Select;
     NodeItem* pendingLinkStart_ = nullptr;
