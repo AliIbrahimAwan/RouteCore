@@ -46,6 +46,7 @@ public:
     void setLinkState(int linkId, LinkState state);
     void highlightLinks(const QVector<int>& linkIds, LinkState state);
     void highlightPath(const QVector<int>& routerIds);             // orange path along these routers
+    void clearMstHighlights();
     void resetHighlights();                                        // keeps failed links failed
     void fitAll();
 

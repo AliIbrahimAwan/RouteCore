@@ -38,7 +38,6 @@ private:
 
     // Temporary: lets you preview highlight colors without the core.
     void debugShowPath();
-    void debugShowMst();
     void debugToggleLink();
 
     QLabel* properties_;

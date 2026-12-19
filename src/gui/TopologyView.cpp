@@ -308,6 +308,11 @@ void TopologyView::highlightPath(const QVector<int>& ids) {
     }
 }
 
+void TopologyView::clearMstHighlights() {
+    for (auto* link : links_)
+        if (link->state() == LinkState::Mst) link->setState(LinkState::Normal);
+}
+
 void TopologyView::resetHighlights() {
     for (auto* r : routers_) r->setHighlighted(false);
     for (auto* d : devices_) d->setHighlighted(false);

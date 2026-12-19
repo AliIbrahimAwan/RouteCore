@@ -10,7 +10,7 @@ public:
     explicit MstPanel(QWidget* parent = nullptr);
 
     // Adds or replaces the row of `algorithm` ("Prim" / "Kruskal").
-    void setResult(const QString& algorithm, int lengthM, int edges, int components,
+    void setResult(const QString& algorithm, double lengthM, int edges, int components,
                    long long operations, double millis);
     void clearResults();
 

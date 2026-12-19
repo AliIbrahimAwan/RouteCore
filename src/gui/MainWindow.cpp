@@ -79,7 +79,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
 
     view_->loadDemo();
     log_->info("Welcome! Use the toolbar to add routers, devices and links. Right-click items for more.");
-    log_->todo("Simulation and MST buttons will work after the core is connected.");
+    log_->todo("Simulation buttons will work after the core is connected.");
 }
 
 void MainWindow::showEvent(QShowEvent* e) {
@@ -140,7 +140,6 @@ void MainWindow::createMenus() {
 
     QMenu* dbg = menuBar()->addMenu("&Debug (temporary)");
     dbg->addAction("Preview: shortest path R1 -> R5", this, &MainWindow::debugShowPath);
-    dbg->addAction("Preview: MST highlight", this, &MainWindow::debugShowMst);
     dbg->addAction("Preview: fail/restore link R2 - R4", this, &MainWindow::debugToggleLink);
 }
 
@@ -224,6 +223,8 @@ void MainWindow::refreshProperties() {
 }
 
 void MainWindow::refreshPanels() {
+    mst_->clearResults();
+    view_->clearMstHighlights();
     const TopologySnapshot s = view_->snapshot();
 
     QVector<PacketPanel::DeviceRow> devs;
@@ -261,9 +262,61 @@ void MainWindow::onStep() {
 }
 
 void MainWindow::onMst(const QString& which) {
-    // TODO(core): MstResult r = service_.runPrim()/runKruskal()/runMstComparison();
-    //             view_->highlightLinks(r.linkIds, LinkState::Mst); mst_->setResult(...)
-    log_->todo(QString("NetworkService::run%1 (MST)").arg(which));
+    const auto snapshot = view_->snapshot();
+    if (snapshot.routers.isEmpty()) {
+        log_->warn("Add a router before planning cabling.");
+        return;
+    }
+
+    // Canvas IDs can have gaps after deletion. Preserve insertion order for the reverse mapping.
+    NetworkService service;
+    QHash<int, int> ids;
+    for (const auto& router : snapshot.routers) {
+        const int id = service.addRouter(router.name.toStdString(), router.ip.toStdString(),
+                                         router.pos.x(), router.pos.y());
+        if (id == NO_ID) {
+            log_->error("Invalid router: " + router.name);
+            return;
+        }
+        ids.insert(router.id, id);
+    }
+    for (const auto& link : snapshot.links) {
+        if (service.addLink(ids.value(link.a, NO_ID), ids.value(link.b, NO_ID),
+                            link.settings, link.up) == NO_ID) {
+            log_->error(QString("Invalid link %1.").arg(link.id));
+            return;
+        }
+    }
+
+    auto showRow = [this](const QString& algorithm, const MstResult& result) {
+        mst_->setResult(algorithm, result.totalCost, static_cast<int>(result.linkIds.size()),
+                        result.componentCount, result.operations, result.millis);
+    };
+    MstResult plan;
+    if (which == "both") {
+        const auto comparison = service.runMstComparison();
+        showRow("Prim", comparison.prim);
+        showRow("Kruskal", comparison.kruskal);
+        if (!comparison.sameTotalCost ||
+            comparison.prim.componentCount != comparison.kruskal.componentCount) {
+            view_->clearMstHighlights();
+            log_->error("Cabling results disagree. Check the comparison table.");
+            return;
+        }
+        plan = comparison.prim;
+        log_->ok("Both algorithms agree on cable length. Showing Prim's links.");
+    } else {
+        plan = which == "Prim" ? service.runPrim() : service.runKruskal();
+        showRow(which, plan);
+    }
+
+    QVector<int> selected;
+    for (int id : plan.linkIds) selected.append(snapshot.links.at(id).id);
+    view_->resetHighlights();
+    view_->highlightLinks(selected, LinkState::Mst);
+    if (plan.componentCount > 1)
+        log_->warn(QString("Disconnected network: showing a forest with %1 components.")
+                       .arg(plan.componentCount));
 }
 
 void MainWindow::onFailLink(int linkId) {
@@ -319,12 +372,6 @@ void MainWindow::onSave() {
 void MainWindow::debugShowPath() {
     view_->highlightPath({0, 2, 1, 3, 4});     // R1 R3 R2 R4 R5 in the demo topology
     log_->info("Preview: orange = packet / shortest path.");
-}
-
-void MainWindow::debugShowMst() {
-    view_->resetHighlights();
-    view_->highlightLinks({1, 2, 3, 5}, LinkState::Mst);
-    log_->info("Preview: green = links in the minimum spanning tree.");
 }
 
 void MainWindow::debugToggleLink() {
