@@ -6,6 +6,11 @@
 #include "model/RoutingTable.h"
 #include "model/Types.h"
 
+struct OutgoingQueue {
+    int linkId;
+    Queue<Packet> packets;
+};
+
 struct Router {
     int id = NO_ID;
     std::string name;
@@ -13,4 +18,9 @@ struct Router {
     double x = 0, y = 0;         // canvas position (saved in topology files)
     Queue<Packet> inbox;         // packets waiting to be forwarded
     RoutingTable table;
+    int queueCapacity = 50;
+    std::vector<OutgoingQueue> outgoing;
+
+    bool setQueueCapacity(int capacity);
+    bool enqueueForLink(int linkId, const Packet& packet);
 };

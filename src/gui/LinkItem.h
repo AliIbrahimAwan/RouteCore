@@ -3,20 +3,9 @@
 #include <QGraphicsItem>
 #include <QLineF>
 
-class NodeItem;
+#include "model/Link.h"
 
-struct LinkSettings {
-    int distanceM = 100;
-    int bandwidthMbps = 100;
-    static constexpr int referenceMbps = 10000;
-    static constexpr int propagationMs = 5;
-    static constexpr int maxDistanceM = 100000;
-    bool valid() const {
-        return distanceM >= 1 && distanceM <= maxDistanceM &&
-               bandwidthMbps >= 1 && bandwidthMbps <= referenceMbps;
-    }
-    double routingCost() const { return double(referenceMbps) / bandwidthMbps; }
-};
+class NodeItem;
 
 enum class LinkState { Normal, Failed, Mst, Path };
 

@@ -18,4 +18,5 @@ public:
 
 private:
     std::vector<RouteEntry> entries_;
+    std::vector<int> indexByDestination_;
 };

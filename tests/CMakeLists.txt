@@ -20,6 +20,7 @@ add_executable(router_tests
     test_dijkstra.cpp
     test_mst.cpp
     test_device.cpp
+    test_network.cpp
     test_simulator.cpp
     test_failure.cpp
     test_topologyio.cpp
