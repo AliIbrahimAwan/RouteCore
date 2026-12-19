@@ -23,4 +23,6 @@ struct Link {
     double cost = 1;
     bool up = true;
     std::optional<LinkSettings> settings; // absent for legacy cost-only edges
+
+    double cablingWeight() const { return settings ? settings->distanceM : cost; }
 };

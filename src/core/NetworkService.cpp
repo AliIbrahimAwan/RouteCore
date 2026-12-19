@@ -1,6 +1,30 @@
 #include "NetworkService.h"
 #include "algo/Dijkstra.h"
 #include "model/Addressing.h"
+#include "algo/Prim.h"
+#include "algo/Kruskal.h"
+
+NetworkService::NetworkService() : sim_(net_, log_), failures_(net_, log_) {}
+
+int NetworkService::addRouter(const std::string& name, const std::string& ip, double x, double y) {
+    return net_.addRouter(name, ip, x, y);
+}
+
+int NetworkService::addLink(int a, int b, int cost) {
+    return net_.addLink(a, b, cost);
+}
+
+int NetworkService::addLink(int a, int b, LinkSettings settings, bool up) {
+    const int id = net_.addLink(a, b, settings);
+    if (id != NO_ID) net_.graph().setLinkUp(id, up);
+    return id;
+}
+
+const Network& NetworkService::network() const { return net_; }
+
+MstResult NetworkService::runPrim() const { return primMst(net_.graph()); }
+MstResult NetworkService::runKruskal() const { return kruskalMst(net_.graph()); }
+MstComparison NetworkService::runMstComparison() const { return compareMst(net_.graph()); }
 
 std::vector<NetworkService::PrefixRoute> NetworkService::prefixRoutes(
     int source, const std::vector<std::string>& gateways, const std::vector<TransitLink>& links) {

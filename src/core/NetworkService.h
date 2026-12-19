@@ -22,6 +22,7 @@ public:
     int addDevice(const std::string& name, const std::string& ip, DeviceType type,
                   int gatewayRouter, double x, double y);
     int addLink(int routerA, int routerB, int cost);
+    int addLink(int routerA, int routerB, LinkSettings settings, bool up = true);
     const Network& network() const;               // read-only view for drawing
 
     // Snapshot endpoints use dense router indices. Interface IDs stay stable across deletions.

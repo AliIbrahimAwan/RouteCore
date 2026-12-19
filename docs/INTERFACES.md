@@ -35,6 +35,17 @@ Routing tables are router-to-router only. The simulator looks up the destination
 - Call recomputeRoutingTables after topology or link-state changes. The table contains a zero-cost
   self route and a next hop for each reachable router. lookup returns false for unreachable IDs.
 
+## Cabling comparison
+
+Prim and Kruskal use active router links. Configured links contribute meters and legacy
+cost-only edges contribute their numeric weight. MstResult::totalCost is a double.
+Components include isolated routers. Ties may yield different link IDs.
+
+Each run measures elapsed milliseconds with a steady clock, excluding GUI setup and rendering.
+Prim counts adjacency inspections and heap pushes, decreases and pops. Kruskal counts link
+inspections, merge sort comparisons and union attempts. These counts describe different
+kinds of work. The comparison displays both runs and highlights Prim's selection.
+
 ## Topology file format
 See the comment in `src/core/io/TopologyIO.h`. Example: `data/sample_with_devices.txt`.
 
