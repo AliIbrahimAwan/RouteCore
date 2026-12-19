@@ -14,6 +14,7 @@ public:
     const QString& name() const { return name_; }
     const QString& ip() const { return ip_; }
 
+    void setIp(const QString& ip) { ip_ = ip; update(); }
     void addLink(LinkItem* link);
     void removeLink(LinkItem* link);
     const QList<LinkItem*>& links() const { return links_; }

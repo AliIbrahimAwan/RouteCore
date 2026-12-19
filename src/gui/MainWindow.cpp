@@ -1,5 +1,8 @@
 // Implementation of MainWindow.h.
 #include "MainWindow.h"
+#include "NetworkService.h"
+#include "model/Addressing.h"
+#include <QScrollArea>
 #include <QAction>
 #include <QActionGroup>
 #include <QApplication>
@@ -46,9 +49,13 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
     properties_->setTextFormat(Qt::PlainText);
     properties_->setAlignment(Qt::AlignTop | Qt::AlignLeft);
     properties_->setMargin(10);
+    properties_->setMinimumWidth(300);
     properties_->setTextInteractionFlags(Qt::TextSelectableByMouse);
     auto* propertiesDock = new QDockWidget("Properties", this);
-    propertiesDock->setWidget(properties_);
+    auto* scroll = new QScrollArea;
+    scroll->setWidgetResizable(true);
+    scroll->setWidget(properties_);
+    propertiesDock->setWidget(scroll);
     splitDockWidget(logDock, propertiesDock, Qt::Horizontal);
     resizeDocks({logDock, propertiesDock}, {640, 320}, Qt::Horizontal);
 
@@ -72,7 +79,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
 
     view_->loadDemo();
     log_->info("Welcome! Use the toolbar to add routers, devices and links. Right-click items for more.");
-    log_->todo("Simulation, routing and MST buttons will work after the core is connected.");
+    log_->todo("Simulation and MST buttons will work after the core is connected.");
 }
 
 void MainWindow::showEvent(QShowEvent* e) {
@@ -179,14 +186,30 @@ void MainWindow::refreshProperties() {
     if (auto* link = dynamic_cast<LinkItem*>(item)) {
         const auto settings = link->settings();
         const QString state = link->state() == LinkState::Failed ? "Down" : "Up";
-        properties_->setText(QString("%1 - %2  |  %3\nCable length: %4 m\nBandwidth: %5 Mbps\n"
-                                     "Routing cost: %6\nPropagation: %7 ms")
-                                 .arg(link->a()->name(), link->b()->name(), state)
-                                 .arg(settings.distanceM).arg(settings.bandwidthMbps)
-                                 .arg(settings.routingCost()).arg(LinkSettings::propagationMs));
+        const auto subnet = addressing::transit(link->id());
+        properties_->setText(QString("%1 - %2  |  %3\n%4  |  %5\n%1: %6    %2: %7\n"
+                                     "Length: %8 m  |  Bandwidth: %9 Mbps\nRouting cost: %10    Propagation: %11 ms")
+            .arg(link->a()->name(), link->b()->name(), state,
+                 QString::fromStdString(addressing::interfaceName(link->id())),
+                 QString::fromStdString(subnet.network), QString::fromStdString(subnet.first),
+                 QString::fromStdString(subnet.second))
+            .arg(settings.distanceM).arg(settings.bandwidthMbps)
+            .arg(settings.routingCost()).arg(LinkSettings::propagationMs));
     } else if (auto* router = dynamic_cast<RouterItem*>(item)) {
-        properties_->setText(QString("Router %1\nIP: %2\nQueue: %3 packets per outgoing link")
-                                 .arg(router->name(), router->ip()).arg(router->queueCapacity));
+        QStringList lines;
+        lines << QString("%1  |  Queue: %2 per outgoing link").arg(router->name()).arg(router->queueCapacity);
+        lines << QString("LAN1   %1/24").arg(router->ip());
+        for (auto* link : router->links()) {
+            if (link->isDeviceLink()) continue;
+            const auto subnet = addressing::transit(link->id());
+            const bool first = link->a() == router;
+            auto* peer = first ? link->b() : link->a();
+            lines << QString("%1   %2/30   to %3%4")
+                         .arg(QString::fromStdString(addressing::interfaceName(link->id())),
+                              QString::fromStdString(first ? subnet.first : subnet.second),
+                              peer->name(), link->state() == LinkState::Failed ? " (down)" : "");
+        }
+        properties_->setText(lines.join('\n'));
     } else if (auto* device = dynamic_cast<DeviceItem*>(item)) {
         QString type;
         switch (device->deviceType()) {
@@ -194,8 +217,9 @@ void MainWindow::refreshProperties() {
             case DeviceType::MOBILE: type = "Mobile"; break;
             case DeviceType::SERVER: type = "Server"; break;
         }
-        properties_->setText(QString("%1  |  %2\nIP: %3\nGateway: %4")
-                                 .arg(device->name(), type, device->ip(), device->gatewayLink()->b()->name()));
+        auto* gateway = device->gatewayLink()->b();
+        properties_->setText(QString("%1  |  %2\nIP: %3/24\nGateway: %4 (%5)")
+                                 .arg(device->name(), type, device->ip(), gateway->ip(), gateway->name()));
     }
 }
 
@@ -245,22 +269,39 @@ void MainWindow::onMst(const QString& which) {
 void MainWindow::onFailLink(int linkId) {
     // TODO(core): ReachabilityReport rep = service_.failLink(linkId); failures_->setReport(...)
     view_->setLinkState(linkId, LinkState::Failed);
-    log_->warn(QString("Link %1 marked as failed (visual only, core not connected yet).").arg(linkId));
+    log_->warn(QString("Link %1 marked as failed.").arg(linkId));
 }
 
 void MainWindow::onRestoreLink(int linkId) {
     // TODO(core): ReachabilityReport rep = service_.restoreLink(linkId); failures_->setReport(...)
     view_->setLinkState(linkId, LinkState::Normal);
-    log_->ok(QString("Link %1 restored (visual only, core not connected yet).").arg(linkId));
+    log_->ok(QString("Link %1 restored.").arg(linkId));
 }
 
 void MainWindow::onShowRoutingTable(int routerId) {
-    // TODO(core): fill rows from service_.routingTable(routerId)
-    QString name = QString("router %1").arg(routerId);
-    for (const RouterData& r : view_->snapshot().routers)
-        if (r.id == routerId) name = r.name;
+    const auto snapshot = view_->snapshot();
+    QHash<int, int> indices;
+    std::vector<std::string> gateways;
+    std::vector<NetworkService::TransitLink> links;
+    for (const auto& router : snapshot.routers) {
+        indices.insert(router.id, static_cast<int>(gateways.size()));
+        gateways.push_back(router.ip.toStdString());
+    }
+    if (!indices.contains(routerId)) return;
+    const int source = indices.value(routerId);
+    for (const auto& link : snapshot.links)
+        links.push_back({link.id, indices.value(link.a), indices.value(link.b),
+                         link.settings.routingCost(), link.up});
+
+    QVector<RoutingTableDialog::Row> rows;
+    for (const auto& route : NetworkService::prefixRoutes(source, gateways, links)) {
+        rows.append({QString::fromStdString(route.destination), QString::fromStdString(route.nextHop),
+                     QString::fromStdString(route.outgoing),
+                     route.cost == INF_COST ? "-" : QString::number(route.cost, 'g', 9)});
+    }
     RoutingTableDialog dlg(this);
-    dlg.setContent(name, {}, "Routing tables will appear here once the core is connected.");
+    dlg.setContent(snapshot.routers[source].name, rows,
+                   "LAN destinations and directly connected transit networks. Costs use active links.");
     dlg.exec();
 }
 

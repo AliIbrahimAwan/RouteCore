@@ -9,7 +9,7 @@ class QTableWidget;
 class RoutingTableDialog : public QDialog {
     Q_OBJECT
 public:
-    struct Row { QString destination; QString nextHop; double totalCost; };
+    struct Row { QString destination; QString nextHop; QString outgoing; QString totalCost; };
 
     explicit RoutingTableDialog(QWidget* parent = nullptr);
 

@@ -24,6 +24,19 @@ public:
     int addLink(int routerA, int routerB, int cost);
     const Network& network() const;               // read-only view for drawing
 
+    // Snapshot endpoints use dense router indices. Interface IDs stay stable across deletions.
+    struct TransitLink {
+        int id, a, b;
+        double cost;
+        bool up;
+    };
+    struct PrefixRoute {
+        std::string destination, nextHop, outgoing;
+        double cost;
+    };
+    static std::vector<PrefixRoute> prefixRoutes(int source,
+        const std::vector<std::string>& gateways, const std::vector<TransitLink>& links);
+
     // ---- routing ----
     void recomputeRoutes();
     const RoutingTable& routingTable(int routerId) const;

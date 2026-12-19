@@ -14,7 +14,7 @@ public:
 
     int addNode();                         // returns the new node id (0,1,2,...)
     int nodeCount() const;
-    int addEdge(int a, int b, int cost);   // returns the new link id
+    int addEdge(int a, int b, double cost);   // returns the new link id
     int edgeCount() const;
 
     const Link& link(int linkId) const;

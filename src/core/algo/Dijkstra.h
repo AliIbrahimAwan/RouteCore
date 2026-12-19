@@ -4,7 +4,7 @@
 #include "ds/Graph.h"
 
 struct ShortestPaths {
-    std::vector<int> dist;   // dist[v] = INF_COST if unreachable
+    std::vector<double> dist;   // dist[v] = INF_COST if unreachable
     std::vector<int> prev;   // prev[v] = previous router on the path, NO_ID for source/unreachable
 };
 

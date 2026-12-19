@@ -24,3 +24,14 @@ Routing tables are router-to-router only. The simulator looks up the destination
 
 ## Topology file format
 See the comment in `src/core/io/TopologyIO.h`. Example: `data/sample_with_devices.txt`.
+
+## IPv4 addressing and route display
+
+- Each router has a LAN1 gateway at 192.168.N.1/24. Automatic leases use .10 through .254.
+  Devices on one LAN share an implicit switch. A move reserves a new IP before replacing the cable.
+- Link ID k owns WAN(k+1) at both ends and the /30 starting at 10.0.0.0 plus 4k.
+  The first endpoint gets host 1 and the second gets host 2. Failed links retain their addresses.
+- NetworkService::prefixRoutes takes dense router indices and stable link IDs. It returns LAN
+  destinations and connected transit prefixes. Down links are excluded from Dijkstra.
+  Graph weights, shortest distances and routing costs use double precision.
+- Link propagation stays fixed at 5 ms. Routing uses 10000 / bandwidth in Mbps.
