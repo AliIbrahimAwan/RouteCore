@@ -14,6 +14,7 @@ add_executable(RouterSimulator
     LinkItem.cpp
     RoutingTableDialog.cpp
     PacketPanel.cpp
+    StatisticsPanel.cpp
     MstPanel.cpp
     FailurePanel.cpp
     LogConsole.cpp

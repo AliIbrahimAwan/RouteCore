@@ -22,6 +22,7 @@
 #include "LogConsole.h"
 #include "MstPanel.h"
 #include "PacketPanel.h"
+#include "StatisticsPanel.h"
 #include "RoutingTableDialog.h"
 #include "TopologyView.h"
 
@@ -69,6 +70,8 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
     tabs->addTab(packets_, "Packets");
     tabs->addTab(mst_, "Cabling (MST)");
     tabs->addTab(failures_, "Failures");
+    statistics_ = new StatisticsPanel;
+    tabs->addTab(statistics_, "Statistics");
     auto* sideDock = new QDockWidget("Control panel", this);
     sideDock->setWidget(tabs);
     addDockWidget(Qt::RightDockWidgetArea, sideDock);
@@ -193,12 +196,14 @@ void MainWindow::connectSignals() {
         service_.clear();
         view_->setMotions({});
         packets_->resetPlayback();
+        statistics_->setStats({});
     });
     connect(packets_, &PacketPanel::resetRequested, this, [this] {
         service_.resetSimulation();
         shownEvents_ = 0;
         view_->setMotions({});
         packets_->resetPlayback();
+        statistics_->setStats({});
         log_->info("Simulation reset.");
     });
     connect(packets_, &PacketPanel::sendRequested, this, &MainWindow::onSendPacket);
@@ -337,6 +342,7 @@ bool MainWindow::prepareNetwork(int justChanged) {
 
 void MainWindow::updateSimulation() {
     packets_->setStats(service_.stats());
+    statistics_->setStats(service_.stats());
     packets_->setNextDelay(service_.nextDelayMs());
     auto motions = service_.motions();
     for (auto& motion : motions) {

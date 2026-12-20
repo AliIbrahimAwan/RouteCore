@@ -138,3 +138,20 @@ a new batch, the simulation resets or the topology is replaced.
 | packets_congestion.txt | sample_with_devices.txt | 60 deliveries with queueing |
 | packets_overflow.txt | sample_with_devices.txt | 49 drops from a burst of 100 |
 | packets_failure.txt | sample_disconnected.txt | 3 drops, 2 deliveries. Restore R3–R4 and replay for 5 deliveries |
+
+## Simulation statistics
+
+The Statistics tab updates after scheduling, stepping, playback events and link
+changes. Reset or replace the topology to start a new measurement. Loading
+more traffic accumulates results in the same run.
+
+- Active includes scheduled, queued, transmitting and propagating packets.
+  Peak queued is the largest simultaneous waiting count across all routers.
+- Delivery and loss percentages use completed packets (delivered plus dropped).
+  The panel shows a dash until at least one packet finishes.
+- Throughput in Mbps is delivered bytes times 0.008 divided by simulated
+  milliseconds since reset. It is undefined at time zero.
+- Delay and hop statistics cover delivered packets only. A hop crosses one
+  router link. Delay starts at injection, excluding the scheduled wait.
+- A failed link interrupts transmission or propagation. A packet that cannot
+  find a route after a failure counts as a no-route drop.

@@ -1,6 +1,7 @@
 #include "Simulator.h"
 #include "algo/Sorting.h"
 #include <utility>
+#include <algorithm>
 
 namespace {
 constexpr std::int64_t psPerMs = 1000000000;
@@ -91,6 +92,13 @@ void Simulator::record(const Packet& packet, EventType type, const std::string& 
 }
 
 void Simulator::drop(const Packet& packet, EventType reason, const std::string& message) {
+    switch (reason) {
+    case EventType::PacketDroppedTtl: ++stats_.ttlDrops; break;
+    case EventType::PacketDroppedNoRoute: ++stats_.noRouteDrops; break;
+    case EventType::PacketDroppedQueueFull: ++stats_.queueDrops; break;
+    case EventType::PacketDroppedLinkDown: ++stats_.linkDrops; break;
+    default: break;
+    }
     ++stats_.dropped;
     record(packet, reason, "dropped: " + message);
 }
@@ -100,7 +108,15 @@ void Simulator::forward(Packet packet) {
     const int destination = net_.device(packet.dstDevice).gatewayRouter;
     if (router.id == destination) {
         packet.deliveredAtMs = stats_.timeMs;
-        stats_.totalDelayMs += packet.deliveredAtMs - packet.createdAtMs;
+        const double delay = packet.deliveredAtMs - packet.createdAtMs;
+        stats_.minDelayMs = stats_.delivered ? std::min(stats_.minDelayMs, delay) : delay;
+        stats_.maxDelayMs = std::max(stats_.maxDelayMs, delay);
+        stats_.totalDelayMs += delay;
+        stats_.totalQueueMs += packet.queueDelayMs;
+        stats_.totalTransmissionMs += packet.transmissionDelayMs;
+        stats_.totalPropagationMs += packet.propagationDelayMs;
+        stats_.deliveredBytes += packet.sizeBytes;
+        stats_.deliveredHops += packet.path.size() - 1;
         ++stats_.delivered;
         record(packet, EventType::PacketDelivered, "delivered to " + packet.dstIp);
         delivered_.push_back(std::move(packet));
@@ -124,6 +140,7 @@ void Simulator::forward(Packet packet) {
                 packet.queuedAtMs = stats_.timeMs;
                 queue.packets.enqueue(packet);
                 ++stats_.queued;
+                stats_.peakQueued = std::max(stats_.peakQueued, stats_.queued);
                 record(packet, EventType::PacketQueued, "queued at " + router.name);
             }
             return;
@@ -191,6 +208,7 @@ void Simulator::step() {
         if (phase == Phase::Inject) {
             --stats_.scheduled;
             ++stats_.sent;
+            stats_.sentBytes += packet.sizeBytes;
             packet.createdAtMs = stats_.timeMs;
             packet.path.push_back(net_.device(packet.srcDevice).gatewayRouter);
             record(packet, EventType::PacketSent, "sent from " + packet.srcIp);
