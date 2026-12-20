@@ -2,6 +2,8 @@
 #pragma once
 #include <QWidget>
 
+class QLabel;
+class QPushButton;
 class QTableWidget;
 
 class MstPanel : public QWidget {
@@ -13,13 +15,17 @@ public:
     void setResult(const QString& algorithm, double lengthM, int edges, int components,
                    long long operations, double millis);
     void clearResults();
+    void showPlan(const QString& algorithm, int components);
 
 signals:
     void runPrimRequested();
     void runKruskalRequested();
     void compareRequested();
+    void benchmarkRequested();
     void clearHighlightRequested();
 
 private:
+    QLabel* summary_;
+    QPushButton* benchmark_;
     QTableWidget* table_;
 };

@@ -14,6 +14,7 @@ PacketPanel::PacketPanel(QWidget* parent) : QWidget(parent) {
     src_ = new QComboBox;
     dst_ = new QComboBox;
     send_ = new QPushButton("Send packets");
+    send_->setProperty("primary", true);
     step_ = new QPushButton("Step");
     play_ = new QPushButton("Play");
     speed_ = new QSlider(Qt::Horizontal);
@@ -49,6 +50,7 @@ PacketPanel::PacketPanel(QWidget* parent) : QWidget(parent) {
     auto* lay = new QVBoxLayout(this);
     lay->addLayout(form);
     capacity_ = new QLabel;
+    capacity_->setWordWrap(true);
     lay->addWidget(capacity_);
     lay->addWidget(send_);
     lay->addSpacing(8);
@@ -118,6 +120,11 @@ void PacketPanel::updateCapacity() {
     const bool endpoints = src_->currentIndex() >= 0 && dst_->currentIndex() >= 0 &&
                            src_->currentData() != dst_->currentData();
     send_->setEnabled(fits && endpoints);
+    if (!endpoints) {
+        capacity_->setText(src_->count() < 2 ? "Add two devices to send packets."
+                                            : "Choose different source and destination devices.");
+        return;
+    }
     capacity_->setText(fits ? QString("Pending packets: %1 / %2").arg(pendingPackets_).arg(maxActivePackets)
                             : QString("%1 slots left. Reduce count or reset.").arg(remaining));
 }

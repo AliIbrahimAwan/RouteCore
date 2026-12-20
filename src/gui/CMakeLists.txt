@@ -4,8 +4,7 @@ find_package(Qt6 REQUIRED COMPONENTS Widgets)
 set(CMAKE_AUTOMOC ON)
 set(CMAKE_AUTORCC ON)
 
-add_executable(RouterSimulator
-    ../main.cpp
+add_library(routergui STATIC
     MainWindow.cpp
     TopologyView.cpp
     NodeItem.cpp
@@ -18,7 +17,9 @@ add_executable(RouterSimulator
     MstPanel.cpp
     FailurePanel.cpp
     LogConsole.cpp
-    resources.qrc
 )
 
-target_link_libraries(RouterSimulator PRIVATE routercore Qt6::Widgets)
+target_link_libraries(routergui PUBLIC routercore Qt6::Widgets)
+add_executable(RouterSimulator ../main.cpp resources.qrc)
+
+target_link_libraries(RouterSimulator PRIVATE routergui)

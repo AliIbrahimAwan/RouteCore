@@ -155,3 +155,14 @@ more traffic accumulates results in the same run.
   router link. Delay starts at injection, excluding the scheduled wait.
 - A failed link interrupts transmission or propagation. A packet that cannot
   find a route after a failure counts as a no-route drop.
+
+## Cabling benchmarks
+
+The first Prim, Kruskal or Compare action measures both algorithms on the
+current network. Switching plans, clearing highlights or replaying packets
+reuses that pair of results. Topology edits and link failures or restorations
+clear the results. **Benchmark again** takes a fresh pair of measurements.
+
+The ms column reports elapsed computer time for one run of each algorithm.
+It can vary between benchmarks due to scheduling and timer precision.
+Use the Ops column to compare repeatable operation counts on the same input.
