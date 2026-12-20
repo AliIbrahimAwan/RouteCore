@@ -207,15 +207,11 @@ void Simulator::step() {
     }
 }
 
-void Simulator::setLinkUp(int linkId, bool up) {
-    auto& graph = net_.graph();
-    const auto& link = graph.link(linkId);
-    if (link.up == up) return;
-    graph.setLinkUp(linkId, up);
-    net_.recomputeRoutingTables();
-    log_.add(tick_, up ? EventType::LinkRestored : EventType::LinkFailed,
-             "Link " + std::to_string(linkId) + (up ? " restored" : " failed"), stats_.timeMs);
-    if (up) return;
+ReachabilityReport Simulator::setLinkUp(int linkId, bool up) {
+    FailureManager failures(net_, log_);
+    auto report = failures.setLinkUp(linkId, up, tick_, stats_.timeMs);
+    if (!report.changed || up || idle()) return report;
+    const auto& link = net_.graph().link(linkId);
 
     // Cancel both directions, including propagation, even if restored before the next step.
     MinHeap<Key> remaining(SimulationStats::maxActive);
@@ -244,6 +240,7 @@ void Simulator::setLinkUp(int linkId, bool up) {
             }
         }
     }
+    return report;
 }
 
 void Simulator::reset() {

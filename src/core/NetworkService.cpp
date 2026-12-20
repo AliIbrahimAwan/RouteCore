@@ -4,7 +4,7 @@
 #include "algo/Prim.h"
 #include "algo/Kruskal.h"
 
-NetworkService::NetworkService() : sim_(net_, log_), failures_(net_, log_) {}
+NetworkService::NetworkService() : sim_(net_, log_) {}
 
 int NetworkService::addRouter(const std::string& name, const std::string& ip, double x, double y) {
     return net_.addRouter(name, ip, x, y);
@@ -43,6 +43,8 @@ void NetworkService::resetSimulation() { sim_.reset(); }
 bool NetworkService::simulationIdle() const { return sim_.idle(); }
 const SimulationStats& NetworkService::stats() const { return sim_.stats(); }
 const std::vector<Packet>& NetworkService::delivered() const { return sim_.delivered(); }
+ReachabilityReport NetworkService::failLink(int linkId) { return sim_.setLinkUp(linkId, false); }
+ReachabilityReport NetworkService::restoreLink(int linkId) { return sim_.setLinkUp(linkId, true); }
 void NetworkService::setLinkUp(int linkId, bool up) { sim_.setLinkUp(linkId, up); }
 EventLog& NetworkService::log() { return log_; }
 

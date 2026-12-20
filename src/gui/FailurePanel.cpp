@@ -20,7 +20,8 @@ FailurePanel::FailurePanel(QWidget* parent) : QWidget(parent) {
     lay->addWidget(links_, 2);
     lay->addWidget(fail_);
     lay->addWidget(restore_);
-    lay->addWidget(new QLabel("Reachability changes:"));
+    summary_ = new QLabel("Reachability changes");
+    lay->addWidget(summary_);
     lay->addWidget(report_, 2);
 
     connect(links_, &QListWidget::currentRowChanged, this, [this] { updateButtons(); });
@@ -47,8 +48,15 @@ void FailurePanel::setLinks(const QVector<LinkRow>& rows) {
     updateButtons();
 }
 
+void FailurePanel::clearReport() {
+    summary_->setText("Reachability changes");
+    report_->clear();
+}
+
 void FailurePanel::setReport(const QStringList& lost, const QStringList& regained) {
     report_->clear();
+    summary_->setText(QString("Router pairs lost: %1    Regained: %2")
+                          .arg(lost.size()).arg(regained.size()));
     for (const QString& s : lost) {
         auto* it = new QListWidgetItem("Lost: " + s);
         it->setForeground(QBrush(QColor("#e53e3e")));
@@ -59,7 +67,7 @@ void FailurePanel::setReport(const QStringList& lost, const QStringList& regaine
         it->setForeground(QBrush(QColor("#2f9e5b")));
         report_->addItem(it);
     }
-    if (lost.isEmpty() && regained.isEmpty()) report_->addItem("No changes.");
+    if (lost.isEmpty() && regained.isEmpty()) report_->addItem("No change in router reachability.");
 }
 
 void FailurePanel::updateButtons() {

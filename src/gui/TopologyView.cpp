@@ -287,8 +287,9 @@ TopologySnapshot TopologyView::snapshot() const {
 // ------------------------------------------------------------------ visual states
 void TopologyView::setLinkState(int linkId, LinkState state) {
     if (LinkItem* l = links_.value(linkId, nullptr)) {
+        const bool wasDown = l->state() == LinkState::Failed;
         l->setState(state);
-        emit topologyChanged(linkId);
+        if (wasDown != (state == LinkState::Failed)) emit topologyChanged(linkId);
     }
 }
 

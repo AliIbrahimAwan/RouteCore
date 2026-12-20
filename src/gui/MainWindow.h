@@ -27,7 +27,7 @@ private:
     void refreshProperties();
     void refreshPanels();                 // rebuilds device/link lists from the canvas
 
-    bool prepareNetwork();
+    bool prepareNetwork(int justChanged = NO_ID);
     void updateSimulation();
     void onSendPacket(PacketRequest request);
     void onStep();

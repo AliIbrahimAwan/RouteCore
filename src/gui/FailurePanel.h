@@ -3,6 +3,7 @@
 #include <QVector>
 #include <QWidget>
 
+class QLabel;
 class QListWidget;
 class QPushButton;
 
@@ -14,6 +15,7 @@ public:
     explicit FailurePanel(QWidget* parent = nullptr);
 
     void setLinks(const QVector<LinkRow>& rows);              // keeps the selection if possible
+    void clearReport();
     void setReport(const QStringList& lost, const QStringList& regained);
 
 signals:
@@ -24,6 +26,7 @@ private:
     void updateButtons();
 
     QListWidget* links_;
+    QLabel* summary_;
     QListWidget* report_;
     QPushButton* fail_;
     QPushButton* restore_;
