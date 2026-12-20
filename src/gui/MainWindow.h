@@ -9,6 +9,7 @@ class FailurePanel;
 class LogConsole;
 class MstPanel;
 class PacketPanel;
+class StatisticsPanel;
 class QActionGroup;
 class TopologyView;
 
@@ -48,6 +49,7 @@ private:
     TopologyView* view_;
     LogConsole* log_;
     PacketPanel* packets_;
+    StatisticsPanel* statistics_;
     MstPanel* mst_;
     FailurePanel* failures_;
     QActionGroup* modeGroup_;

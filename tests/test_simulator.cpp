@@ -248,3 +248,71 @@ TEST_CASE_FIXTURE(Traffic, "Burst segments retain packet identity, size and phys
     CHECK(sim.nextDelayMs() == 0);
     CHECK(sim.stats().timeMs == doctest::Approx(5.36));
 }
+
+TEST_CASE_FIXTURE(Traffic, "Statistics measure delivered bytes and delay components in simulated time") {
+    const auto& s = sim.stats();
+    REQUIRE(sim.sendPackets({0, 1, 1500, 3}) != NO_ID);
+    CHECK(s.sentBytes == 0);
+    CHECK(s.throughputMbps() == 0);
+    CHECK(s.lossPercent() == 0);
+    sim.step();
+    CHECK(s.sentBytes == 4500);
+    CHECK(s.peakQueued == 2);
+    CHECK(s.completed() == 0);
+    drain();
+    CHECK(s.deliveredBytes == 4500);
+    CHECK(s.averageHops() == 1);
+    CHECK(s.deliveryPercent() == 100);
+    CHECK(s.averageQueueMs() == doctest::Approx(0.12));
+    CHECK(s.averageTransmissionMs() == doctest::Approx(0.12));
+    CHECK(s.averagePropagationMs() == 5);
+    CHECK(s.minDelayMs == doctest::Approx(5.12));
+    CHECK(s.averageDelayMs() == doctest::Approx(5.24));
+    CHECK(s.maxDelayMs == doctest::Approx(5.36));
+    CHECK(s.throughputMbps() == doctest::Approx(36.0 / 5.36));
+    sim.reset();
+    CHECK(s.peakQueued == 0);
+    CHECK(s.deliveredBytes == 0);
+    CHECK(s.averageDelayMs() == 0);
+    CHECK(s.maxDelayMs == 0);
+    CHECK(s.deliveryPercent() == 0);
+}
+
+TEST_CASE_FIXTURE(Traffic, "Loss excludes pending traffic and delay excludes dropped packets") {
+    REQUIRE(net.router(0).setQueueCapacity(1));
+    sim.sendPackets({0, 2, 1000, 3});
+    sim.step();
+    const auto& s = sim.stats();
+    CHECK(s.queueDrops == 1);
+    CHECK(s.lossPercent() == 100);
+    CHECK(s.active() == 2);
+    drain();
+    CHECK(s.deliveryPercent() == doctest::Approx(200.0 / 3));
+    CHECK(s.lossPercent() == doctest::Approx(100.0 / 3));
+    CHECK(s.averageHops() == 2);
+    CHECK(s.averagePropagationMs() == 10);
+    CHECK(s.averageTransmissionMs() == doctest::Approx(0.88));
+    CHECK(s.deliveredBytes == 2000);
+    CHECK(s.sentBytes == 3000);
+    CHECK(s.averageDelayMs() == doctest::Approx(s.averageQueueMs() +
+          s.averageTransmissionMs() + s.averagePropagationMs()));
+}
+
+TEST_CASE_FIXTURE(Traffic, "Drop causes distinguish TTL, interrupted transmission and unreachable traffic") {
+    sim.sendPackets({0, 2, 100, 1, 0, 1});
+    drain();
+    sim.sendPacket(0, 1);
+    sim.step();
+    sim.setLinkUp(0, false);
+    sim.sendPacket(0, 1);
+    drain();
+    const auto& s = sim.stats();
+    CHECK(s.ttlDrops == 1);
+    CHECK(s.linkDrops == 1);
+    CHECK(s.noRouteDrops == 1);
+    CHECK(s.queueDrops == 0);
+    CHECK(s.dropped == 3);
+    CHECK(s.throughputMbps() == 0);
+    sim.reset();
+    CHECK(s.ttlDrops + s.linkDrops + s.noRouteDrops + s.queueDrops == 0);
+}

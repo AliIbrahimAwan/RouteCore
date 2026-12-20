@@ -30,3 +30,11 @@ add_executable(router_tests
 target_compile_definitions(router_tests PRIVATE SAMPLE_DIR="${PROJECT_SOURCE_DIR}/data")
 target_link_libraries(router_tests PRIVATE routercore doctest::doctest)
 add_test(NAME router_tests COMMAND router_tests)
+
+if(BUILD_GUI)
+    find_package(Qt6 REQUIRED COMPONENTS Widgets)
+    add_executable(statistics_gui_tests test_statistics_gui.cpp ../src/gui/StatisticsPanel.cpp)
+    target_include_directories(statistics_gui_tests PRIVATE ../src/gui)
+    target_link_libraries(statistics_gui_tests PRIVATE routercore Qt6::Widgets doctest::doctest)
+    add_test(NAME statistics_gui_tests COMMAND statistics_gui_tests -platform offscreen)
+endif()
