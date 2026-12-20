@@ -1,3 +1,4 @@
+#include "io/PacketIO.h"
 #include "NetworkService.h"
 #include "io/TopologyIO.h"
 #include "algo/Dijkstra.h"
@@ -102,4 +103,17 @@ std::vector<NetworkService::PrefixRoute> NetworkService::prefixRoutes(
                           addressing::interfaceName(link.id) + " (" + local + ")", paths.dist[dest]});
     }
     return routes;
+}
+
+bool NetworkService::loadPacketFile(const std::string& path, std::string& error) {
+    std::vector<PacketRequest> requests;
+    const int available = SimulationStats::maxActive - stats().active();
+    if (!loadPackets(path, net_, available, requests, error)) return false;
+    // All rows passed the simulator's checks against the cumulative capacity.
+    for (const auto& request : requests) sim_.sendPackets(request);
+    return true;
+}
+
+bool NetworkService::savePacketFile(const std::string& path, std::string& error) const {
+    return savePackets(path, net_, sim_.lastBatch(), error);
 }

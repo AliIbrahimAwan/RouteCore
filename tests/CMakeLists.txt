@@ -24,6 +24,7 @@ add_executable(router_tests
     test_simulator.cpp
     test_failure.cpp
     test_topologyio.cpp
+    test_packetio.cpp
 )
 
 target_compile_definitions(router_tests PRIVATE SAMPLE_DIR="${PROJECT_SOURCE_DIR}/data")

@@ -11,6 +11,17 @@ struct PacketRequest {
     int count = 1;
     int intervalMs = 0;
     int ttl = DEFAULT_TTL;
+
+    const char* validationError(int devices, int available) const {
+        if (source < 0 || destination < 0 || source >= devices || destination >= devices)
+            return "Unknown device";
+        if (source == destination) return "Source and destination must differ";
+        if (sizeBytes < 1 || sizeBytes > 65535) return "Size must be 1-65535 bytes";
+        if (count < 1 || count > available) return "Count must be positive and fit remaining packet capacity";
+        if (intervalMs < 0 || intervalMs > 10000) return "Interval must be 0-10000 ms";
+        if (ttl < 1 || ttl > 255) return "TTL must be 1-255";
+        return nullptr;
+    }
 };
 
 // Fraction of a hop at the current event and at the next event, for playback.

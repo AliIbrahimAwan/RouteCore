@@ -1,0 +1,4 @@
+# Open sample_with_devices.txt first.
+# Source Destination Bytes Count IntervalMs TTL
+PC1 Server1 65535 30 0 16
+PC2 Server1 65535 30 0 16

@@ -106,3 +106,35 @@ for legacy costs.
   destinations and connected transit prefixes. Down links are excluded from Dijkstra.
   Graph weights, shortest distances and routing costs use double precision.
 - Link propagation stays fixed at 5 ms. Routing uses 10000 / bandwidth in Mbps.
+
+## Packet scenarios
+
+Open a topology first. **File > Load packet scenario** (Ctrl+Shift+O) pauses
+playback and schedules the entire file alongside existing traffic. Use Step
+or Play to process it. Reset before loading for an independent run.
+
+Each row starts at the current simulation time. The interval applies between
+packets within that row. Use exact device names or device IPs (IP matches
+take priority). Quote names containing spaces. Blank lines and comments
+starting with # are ignored.
+
+    # Source Destination Bytes Count IntervalMs TTL
+    PC1 Server1 1500 5 10 16
+    Phone1 PC2 512 4 5 16
+
+Use distinct devices, 1–65,535 bytes, 1–10,000 packets, 0–10,000 ms and
+TTL 1–255. The entire batch plus active traffic must fit 10,000 packets.
+A bad row cancels the whole import. Disconnected destinations are valid
+so the simulator can demonstrate routing failures.
+
+**File > Save packet scenario** (Ctrl+Shift+S) writes the latest batch of
+requests, including manual sends and imports made without stepping between
+them. It stays available after playback until another send or import starts
+a new batch, the simulation resets or the topology is replaced.
+
+| Scenario in data/ | Topology | Expected result after a fresh run |
+| --- | --- | --- |
+| packets_demo.txt | sample_with_devices.txt | 11 deliveries |
+| packets_congestion.txt | sample_with_devices.txt | 60 deliveries with queueing |
+| packets_overflow.txt | sample_with_devices.txt | 49 drops from a burst of 100 |
+| packets_failure.txt | sample_disconnected.txt | 3 drops, 2 deliveries. Restore R3–R4 and replay for 5 deliveries |

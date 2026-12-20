@@ -28,6 +28,12 @@ bool Network::findByIp(const std::string& ip, NodeRef& out) const {
     return ipIndex_.get(ip, out);
 }
 
+int Network::deviceByName(const std::string& name) const {
+    NodeRef ref;
+    if (!nameIndex_.get(name, ref) || ref.kind != NodeKind::Device) return NO_ID;
+    return ref.id;
+}
+
 int Network::routerByName(const std::string& name) const {
     NodeRef ref;
     if (!nameIndex_.get(name, ref) || ref.kind != NodeKind::Router) return NO_ID;

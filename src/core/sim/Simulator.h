@@ -17,6 +17,7 @@ public:
     void reset();
     ReachabilityReport setLinkUp(int linkId, bool up);
     bool idle() const { return stats_.active() == 0; }
+    const std::vector<PacketRequest>& lastBatch() const { return batch_; }
     int tick() const { return tick_; }
     int deliveredCount() const { return stats_.delivered; }
     int droppedCount() const { return stats_.dropped; }
@@ -48,6 +49,8 @@ private:
     SimulationStats stats_;
     Time now_ = 0;
     int tick_ = 0;
+    int batchTick_ = 0;
+    std::vector<PacketRequest> batch_;
     int nextPacketId_ = 0;
     MinHeap<Key> events_{SimulationStats::maxActive};
     std::vector<Pending> slots_;

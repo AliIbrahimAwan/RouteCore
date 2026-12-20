@@ -18,13 +18,14 @@ int Simulator::sendPacket(int src, int dst) {
 }
 
 int Simulator::sendPackets(const PacketRequest& request) {
-    if (request.source < 0 || request.destination < 0 ||
-        request.source >= net_.deviceCount() || request.destination >= net_.deviceCount() ||
-        request.source == request.destination || request.sizeBytes < 1 || request.sizeBytes > 65535 ||
-        request.count < 1 || request.count > SimulationStats::maxActive - stats_.active() ||
-        request.intervalMs < 0 || request.intervalMs > 10000 ||
-        request.ttl < 1 || request.ttl > 255) return NO_ID;
+    if (request.validationError(net_.deviceCount(), SimulationStats::maxActive - stats_.active()))
+        return NO_ID;
 
+    if (batchTick_ != tick_) {
+        batch_.clear();
+        batchTick_ = tick_;
+    }
+    batch_.push_back(request);
     if (idle()) net_.recomputeRoutingTables();
     const auto& src = net_.device(request.source);
     const auto& dst = net_.device(request.destination);
@@ -251,6 +252,7 @@ void Simulator::reset() {
             queue.transmitting = false;
         }
     }
+    batch_.clear();
     slots_.clear();
     freeSlots_.clear();
     events_ = MinHeap<Key>(SimulationStats::maxActive);

@@ -130,6 +130,9 @@ void MainWindow::createMenus() {
     file->addAction("&Open topology...", QKeySequence::Open, this, &MainWindow::onOpen);
     file->addAction("&Save topology...", QKeySequence::Save, this, &MainWindow::onSave);
     file->addSeparator();
+    file->addAction("Load packet scenario...", QKeySequence("Ctrl+Shift+O"), this, &MainWindow::onLoadPackets);
+    file->addAction("Save packet scenario...", QKeySequence("Ctrl+Shift+S"), this, &MainWindow::onSavePackets);
+    file->addSeparator();
     file->addAction("Load &demo topology", this, [this] { view_->loadDemo(); view_->fitAll(); });
     file->addAction("&Clear canvas", this, [this] { view_->clearAll(); log_->info("Canvas cleared."); });
     file->addSeparator();
@@ -441,6 +444,46 @@ void MainWindow::onShowRoutingTable(int routerId) {
     dlg.setContent(snapshot.routers[source].name, rows,
                    "LAN destinations and directly connected transit networks. Costs use active links.");
     dlg.exec();
+}
+
+void MainWindow::onLoadPackets() {
+    if (view_->snapshot().devices.size() < 2 || !prepareNetwork()) {
+        QMessageBox::warning(this, "Load packet scenario", "Open a network with at least two devices first.");
+        return;
+    }
+    packets_->stopPlaying();
+    const auto path = QFileDialog::getOpenFileName(this, "Load packet scenario", "data",
+                                                    "Packet scenarios (*.txt);;All files (*)");
+    if (path.isEmpty()) return;
+    const int before = service_.stats().active();
+    std::string error;
+    if (!service_.loadPacketFile(path.toStdString(), error)) {
+        QMessageBox::warning(this, "Cannot load packet scenario", QString::fromStdString(error));
+        return;
+    }
+    updateSimulation();
+    findChild<QTabWidget*>()->setCurrentWidget(packets_);
+    log_->info(QString("Scheduled %1 packets from %2. Use Step or Play.")
+                   .arg(service_.stats().active() - before).arg(QFileInfo(path).fileName()));
+}
+
+void MainWindow::onSavePackets() {
+    if (!service_.hasPacketBatch()) {
+        QMessageBox::information(this, "Save packet scenario",
+            "Send or load packets first. Requests made before the next step are saved together.");
+        return;
+    }
+    QFileDialog dialog(this, "Save latest packet batch", "data", "Packet scenarios (*.txt)");
+    dialog.setAcceptMode(QFileDialog::AcceptSave);
+    dialog.setDefaultSuffix("txt");
+    if (dialog.exec() != QDialog::Accepted) return;
+    const auto path = dialog.selectedFiles().first();
+    std::string error;
+    if (!service_.savePacketFile(path.toStdString(), error)) {
+        QMessageBox::warning(this, "Cannot save packet scenario", QString::fromStdString(error));
+        return;
+    }
+    log_->ok("Saved latest packet batch to " + QFileInfo(path).fileName());
 }
 
 void MainWindow::onOpen() {

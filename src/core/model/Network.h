@@ -33,6 +33,7 @@ public:
     const Graph& graph() const;
 
     bool findByIp(const std::string& ip, NodeRef& out) const;   // hash-table lookup
+    int deviceByName(const std::string& name) const;
     int routerByName(const std::string& name) const;            // NO_ID if missing
 
     // Runs Dijkstra from every router and fills every router's RoutingTable.
