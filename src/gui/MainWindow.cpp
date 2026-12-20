@@ -34,13 +34,24 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
         QToolBar QToolButton { color: white; padding: 7px 12px; border-radius: 5px; }
         QToolBar QToolButton:hover { background: #304967; }
         QToolBar QToolButton:checked { background: #2062cc; }
-        QDockWidget::title { padding: 6px; background: #253e60; color: white; }
-        QTabBar::tab { padding: 8px 10px; }
+        QDockWidget::title { padding: 6px; background: palette(alternate-base); border-bottom: 1px solid #8296ad; }
+        QTabBar::tab { padding: 8px 7px; }
+        QPushButton[primary="true"] { background: #2062cc; color: white; border-radius: 4px; padding: 2px 8px; }
+        QPushButton[primary="true"]:hover { background: #174b9c; }
+        QPushButton[primary="true"]:disabled { background: #536881; color: #e1e8f1; }
+        QPushButton[primary="true"]:focus { border: 2px solid #83b7ff; }
+        QGroupBox { font-weight: 600; }
+        QStatusBar { background: #172b46; color: white; }
+        QStatusBar QLabel { color: white; }
         QTabBar::tab:selected { border-bottom: 3px solid #3984eb; }
         QPushButton, QComboBox { min-height: 28px; }
         QPlainTextEdit { background: #122035; color: #e6edf7; padding: 6px; border: none; }
     )");
 
+    overview_ = new QLabel;
+    overview_->setObjectName("networkOverview");
+    overview_->setMargin(4);
+    statusBar()->addPermanentWidget(overview_);
     view_ = new TopologyView(this);
     setCentralWidget(view_);
 
@@ -66,14 +77,18 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
     packets_ = new PacketPanel;
     mst_ = new MstPanel;
     failures_ = new FailurePanel;
-    auto* tabs = new QTabWidget;
-    tabs->addTab(packets_, "Packets");
-    tabs->addTab(mst_, "Cabling (MST)");
-    tabs->addTab(failures_, "Failures");
+    tabs_ = new QTabWidget;
+    auto* packetScroll = new QScrollArea;
+    packetScroll->setFrameShape(QFrame::NoFrame);
+    packetScroll->setWidgetResizable(true);
+    packetScroll->setWidget(packets_);
+    tabs_->addTab(packetScroll, "Packets");
+    tabs_->addTab(mst_, "Cabling (MST)");
+    tabs_->addTab(failures_, "Failures");
     statistics_ = new StatisticsPanel;
-    tabs->addTab(statistics_, "Statistics");
+    tabs_->addTab(statistics_, "Statistics");
     auto* sideDock = new QDockWidget("Control panel", this);
-    sideDock->setWidget(tabs);
+    sideDock->setWidget(tabs_);
     addDockWidget(Qt::RightDockWidgetArea, sideDock);
     resizeDocks({sideDock}, {380}, Qt::Horizontal);
     resizeDocks({logDock}, {170}, Qt::Vertical);
@@ -123,6 +138,9 @@ void MainWindow::createModeToolbar() {
         modeGroup_->addAction(a);
         if (en.mode == TopologyView::Mode::Select) a->setChecked(true);
     }
+    bar->addSeparator();
+    auto* fit = bar->addAction("Fit", view_, &TopologyView::fitAll);
+    fit->setToolTip("Fit the entire network in the window (Ctrl+0)");
     connect(modeGroup_, &QActionGroup::triggered, this, [this](QAction* a) {
         view_->setMode(static_cast<TopologyView::Mode>(a->data().toInt()));
     });
@@ -147,9 +165,8 @@ void MainWindow::createMenus() {
     view->addSeparator();
     for (QDockWidget* d : findChildren<QDockWidget*>()) view->addAction(d->toggleViewAction());
 
-    QMenu* dbg = menuBar()->addMenu("&Debug (temporary)");
-    dbg->addAction("Preview: shortest path R1 -> R5", this, &MainWindow::debugShowPath);
-    dbg->addAction("Preview: fail/restore link R2 - R4", this, &MainWindow::debugToggleLink);
+    view->addSeparator();
+    view->addAction("Clear event log", QKeySequence("Ctrl+Shift+L"), log_, &LogConsole::clear);
 }
 
 void MainWindow::connectSignals() {
@@ -213,6 +230,10 @@ void MainWindow::connectSignals() {
     connect(mst_, &MstPanel::runPrimRequested, this, [this] { onMst("Prim"); });
     connect(mst_, &MstPanel::runKruskalRequested, this, [this] { onMst("Kruskal"); });
     connect(mst_, &MstPanel::compareRequested, this, [this] { onMst("both"); });
+    connect(mst_, &MstPanel::benchmarkRequested, this, [this] {
+        benchmark_.reset();
+        onMst("both");
+    });
     connect(mst_, &MstPanel::clearHighlightRequested, view_, &TopologyView::resetHighlights);
 
     connect(failures_, &FailurePanel::failRequested, this, &MainWindow::onFailLink);
@@ -236,12 +257,12 @@ void MainWindow::refreshProperties() {
         const QString state = link->state() == LinkState::Failed ? "Down" : "Up";
         const auto subnet = addressing::transit(link->id());
         properties_->setText(QString("%1 - %2  |  %3\n%4  |  %5\n%1: %6    %2: %7\n"
-                                     "Length: %8 m  |  Bandwidth: %9 Mbps\nRouting cost: %10    Propagation: %11 ms")
+                                     "Length: %8  |  Bandwidth: %9 Mbps\nRouting cost: %10    Propagation: %11 ms")
             .arg(link->a()->name(), link->b()->name(), state,
                  QString::fromStdString(addressing::interfaceName(link->id())),
                  QString::fromStdString(subnet.network), QString::fromStdString(subnet.first),
                  QString::fromStdString(subnet.second))
-            .arg(settings.legacyCost ? QString("N/A") : QString::number(settings.distanceM))
+            .arg(settings.legacyCost ? QString("N/A") : QString::number(settings.distanceM) + " m")
             .arg(settings.bandwidthMbps)
             .arg(settings.routingCost()).arg(LinkSettings::propagationMs));
     } else if (auto* router = dynamic_cast<RouterItem*>(item)) {
@@ -273,9 +294,15 @@ void MainWindow::refreshProperties() {
 }
 
 void MainWindow::refreshPanels() {
+    benchmark_.reset();
     mst_->clearResults();
     view_->clearMstHighlights();
     const TopologySnapshot s = view_->snapshot();
+
+    const auto down = std::count_if(s.links.begin(), s.links.end(), [](const LinkData& l) { return !l.up; });
+    overview_->setText(QString("Routers %1    Devices %2    Links %3    Down %4")
+                           .arg(s.routers.size()).arg(s.devices.size()).arg(s.links.size()).arg(down));
+    mst_->setEnabled(!s.routers.isEmpty());
 
     QVector<PacketPanel::DeviceRow> devs;
     for (const DeviceData& d : s.devices) devs.append({d.id, QString("%1 (%2)").arg(d.name, d.ip)});
@@ -395,9 +422,11 @@ void MainWindow::onMst(const QString& which) {
         mst_->setResult(algorithm, result.totalCost, static_cast<int>(result.linkIds.size()),
                         result.componentCount, result.operations, result.millis);
     };
-    MstResult plan;
+    // Measure both on the same snapshot. Switching highlights reuses the measured pair.
+    if (!benchmark_) benchmark_ = service_.runMstComparison();
+    const auto& comparison = *benchmark_;
+    const auto& plan = which == "Kruskal" ? comparison.kruskal : comparison.prim;
     if (which == "both") {
-        const auto comparison = service_.runMstComparison();
         showRow("Prim", comparison.prim);
         showRow("Kruskal", comparison.kruskal);
         if (!comparison.sameTotalCost ||
@@ -406,13 +435,12 @@ void MainWindow::onMst(const QString& which) {
             log_->error("Cabling results disagree. Check the comparison table.");
             return;
         }
-        plan = comparison.prim;
         log_->ok("Both algorithms agree on cable length. Showing Prim's links.");
     } else {
-        plan = which == "Prim" ? service_.runPrim() : service_.runKruskal();
         showRow(which, plan);
     }
 
+    mst_->showPlan(which == "Kruskal" ? "Kruskal" : "Prim", plan.componentCount);
     QVector<int> selected;
     for (int id : plan.linkIds) selected.append(snapshot.links.at(id).id);
     view_->resetHighlights();
@@ -468,7 +496,7 @@ void MainWindow::onLoadPackets() {
         return;
     }
     updateSimulation();
-    findChild<QTabWidget*>()->setCurrentWidget(packets_);
+    tabs_->setCurrentIndex(0);
     log_->info(QString("Scheduled %1 packets from %2. Use Step or Play.")
                    .arg(service_.stats().active() - before).arg(QFileInfo(path).fileName()));
 }
@@ -526,18 +554,4 @@ void MainWindow::onSave() {
         return;
     }
     log_->ok("Saved " + QFileInfo(path).fileName());
-}
-
-// ------------------------------------------------------------------ debug previews
-void MainWindow::debugShowPath() {
-    view_->highlightPath({0, 2, 1, 3, 4});     // R1 R3 R2 R4 R5 in the demo topology
-    log_->info("Preview: orange = packet / shortest path.");
-}
-
-void MainWindow::debugToggleLink() {
-    for (const LinkData& l : view_->snapshot().links)
-        if (l.a == 1 && l.b == 3) {
-            if (l.up) onFailLink(l.id); else onRestoreLink(l.id);
-            return;
-        }
 }

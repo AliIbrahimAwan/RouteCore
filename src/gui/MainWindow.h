@@ -2,9 +2,11 @@
 #pragma once
 #include <QMainWindow>
 #include <QHash>
+#include <optional>
 #include "NetworkService.h"
 
 class QLabel;
+class QTabWidget;
 class FailurePanel;
 class LogConsole;
 class MstPanel;
@@ -41,10 +43,9 @@ private:
     void onLoadPackets();
     void onSavePackets();
 
-    // Temporary: lets you preview highlight colors without the core.
-    void debugShowPath();
-    void debugToggleLink();
-
+    std::optional<MstComparison> benchmark_;
+    QLabel* overview_;
+    QTabWidget* tabs_;
     QLabel* properties_;
     TopologyView* view_;
     LogConsole* log_;
