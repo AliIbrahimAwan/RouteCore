@@ -4,6 +4,7 @@
 #include "ds/MinHeap.h"
 #include "model/Network.h"
 #include "sim/EventLog.h"
+#include "sim/FailureManager.h"
 
 class Simulator {
 public:
@@ -14,7 +15,7 @@ public:
     std::vector<PacketMotion> motions() const;
     double nextDelayMs() const;
     void reset();
-    void setLinkUp(int linkId, bool up);
+    ReachabilityReport setLinkUp(int linkId, bool up);
     bool idle() const { return stats_.active() == 0; }
     int tick() const { return tick_; }
     int deliveredCount() const { return stats_.delivered; }

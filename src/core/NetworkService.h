@@ -71,5 +71,4 @@ private:
     Network net_;
     EventLog log_;
     Simulator sim_;
-    FailureManager failures_;
 };

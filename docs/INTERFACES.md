@@ -35,6 +35,15 @@ Routing tables are router-to-router only. The simulator looks up the destination
 - Call recomputeRoutingTables after topology or link-state changes. The table contains a zero-cost
   self route and a next hop for each reachable router. lookup returns false for unreachable IDs.
 
+## Link failures and recovery
+
+- NetworkService::failLink and restoreLink synchronize routing, active traffic and the event log.
+  FailureManager can also operate directly on a network without a running simulation.
+- ReachabilityReport lists unordered router pairs once, with the lower ID first. Only changes
+  since the previous state count. Switching to a backup route preserves reachability.
+- Repeating a transition returns changed=false without logging. An invalid link ID throws
+  std::out_of_range before modifying the network.
+
 ## Packet simulation
 
 - sendPackets accepts a PacketRequest and returns the first ID, or NO_ID for an invalid batch.

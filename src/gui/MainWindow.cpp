@@ -159,18 +159,27 @@ void MainWindow::connectSignals() {
 
     connect(view_, &TopologyView::topologyChanged, this, [this](int changedLink) {
         if (changedLink != NO_ID) {
-            for (const auto& link : view_->snapshot().links) {
-                if (link.id != changedLink) continue;
-                if (networkReady_) {
-                    service_.setLinkUp(linkIds_.value(link.id), link.up);
-                    updateSimulation();
-                } else {
-                    log_->info(QString("Link %1 %2").arg(link.id).arg(link.up ? "restored" : "failed"));
-                }
-                break;
+            if (!prepareNetwork(changedLink) || !linkIds_.contains(changedLink)) {
+                failures_->clearReport();
+                log_->error("Unable to calculate reachability for this link.");
+                return;
             }
+            const int id = linkIds_.value(changedLink);
+            const auto& network = service_.network();
+            const auto report = network.graph().link(id).up ? service_.failLink(id)
+                                                            : service_.restoreLink(id);
+            auto names = [&network](const auto& pairs) {
+                QStringList rows;
+                for (const auto& [a, b] : pairs)
+                    rows.append(QString::fromStdString(network.router(a).name + " - " +
+                                                       network.router(b).name));
+                return rows;
+            };
+            failures_->setReport(names(report.lostPairs), names(report.regainedPairs));
+            updateSimulation();
             return;
         }
+        failures_->clearReport();
         if (!networkReady_) return;
         if (!service_.simulationIdle()) log_->warn("Topology changed. Simulation reset.");
         networkReady_ = false;
@@ -271,7 +280,7 @@ void MainWindow::refreshPanels() {
 }
 
 // ------------------------------------------------------------------ handlers
-bool MainWindow::prepareNetwork() {
+bool MainWindow::prepareNetwork(int justChanged) {
     if (networkReady_) return true;
     const auto snapshot = view_->snapshot();
     service_.clear();
@@ -293,8 +302,10 @@ bool MainWindow::prepareNetwork() {
         deviceIds_.insert(device.id, id);
     }
     for (const auto& link : snapshot.links) {
+        // A first click can precede service initialization. Reconstruct the pre-click state.
+        const bool up = link.id == justChanged ? !link.up : link.up;
         const int id = service_.addLink(routers.value(link.a, NO_ID), routers.value(link.b, NO_ID),
-                                        link.settings, link.up);
+                                        link.settings, up);
         if (id == NO_ID) return false;
         linkIds_.insert(link.id, id);
     }
