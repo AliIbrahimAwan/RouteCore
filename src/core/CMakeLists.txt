@@ -16,6 +16,7 @@ add_library(routercore STATIC
     sim/EventLog.cpp
     sim/FailureManager.cpp
     io/TopologyIO.cpp
+    io/PacketIO.cpp
 )
 
 # Lets everyone write #include "ds/Graph.h", "model/Network.h", etc.

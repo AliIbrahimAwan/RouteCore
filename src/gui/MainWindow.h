@@ -37,6 +37,8 @@ private:
     void onShowRoutingTable(int routerId);
     void onOpen();
     void onSave();
+    void onLoadPackets();
+    void onSavePackets();
 
     // Temporary: lets you preview highlight colors without the core.
     void debugShowPath();

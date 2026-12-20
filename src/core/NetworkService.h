@@ -48,6 +48,9 @@ public:
     MstComparison runMstComparison() const;
 
     // ---- packet simulation ----
+    bool loadPacketFile(const std::string& path, std::string& error);
+    bool savePacketFile(const std::string& path, std::string& error) const;
+    bool hasPacketBatch() const { return !sim_.lastBatch().empty(); }
     int sendPacket(int srcDevice, int dstDevice);
     int sendPackets(const PacketRequest& request);
     bool setQueueCapacity(int routerId, int capacity);

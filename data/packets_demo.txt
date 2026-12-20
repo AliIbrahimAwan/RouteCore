@@ -1,1 +1,5 @@
-# Demo packets to inject: source device/IP, destination device/IP (format to be decided).
+# Open sample_with_devices.txt first.
+# Source Destination Bytes Count IntervalMs TTL
+PC1 Server1 1500 5 10 16
+Phone1 PC2 512 4 5 16
+Server1 PC1 2048 2 20 16

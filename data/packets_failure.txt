@@ -1,0 +1,4 @@
+# Open sample_disconnected.txt first.
+# Source Destination Bytes Count IntervalMs TTL
+PC1 Server1 1500 3 10 16
+PC1 Phone1 512 2 5 16
