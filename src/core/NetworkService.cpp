@@ -1,4 +1,5 @@
 #include "NetworkService.h"
+#include "io/TopologyIO.h"
 #include "algo/Dijkstra.h"
 #include "model/Addressing.h"
 #include "algo/Prim.h"
@@ -23,6 +24,16 @@ int NetworkService::addLink(int a, int b, LinkSettings settings, bool up) {
 int NetworkService::addDevice(const std::string& name, const std::string& ip, DeviceType type,
                               int gateway, double x, double y) {
     return net_.addDevice(name, ip, type, gateway, x, y);
+}
+
+bool NetworkService::loadFile(const std::string& path, std::string& error) {
+    if (!loadTopology(path, net_, error)) return false;
+    sim_.reset();
+    return true;
+}
+
+bool NetworkService::saveFile(const std::string& path, std::string& error) {
+    return saveTopology(path, net_, error);
 }
 
 void NetworkService::clear() {

@@ -17,6 +17,8 @@
 #include "DeviceItem.h"
 #include "RouterItem.h"
 #include "model/Addressing.h"
+#include "model/Network.h"
+#include <QSignalBlocker>
 #include <QSet>
 
 TopologyView::TopologyView(QWidget* parent) : QGraphicsView(parent), scene_(new QGraphicsScene(this)) {
@@ -69,7 +71,7 @@ int TopologyView::addRouter(const QString& name, const QString& ip, QPointF pos)
     if (name.isEmpty() || ip.isEmpty() || !identityAvailable(name, ip)) return -1;
     const int id = nextRouterId_++;
     auto* item = new RouterItem(id, name, ip);
-    item->setPos(snap(pos));
+    item->setPos(pos);
     scene_->addItem(item);
     routers_.insert(id, item);
     emit topologyChanged();
@@ -82,7 +84,7 @@ int TopologyView::addRouter(QPointF pos) {
     const QString name = QString("R%1").arg(number);
     for (int n = 1; n <= 256; ++n) {
         const QString ip = QString("192.168.%1.1").arg(n % 256);
-        if (identityAvailable(name, ip)) return addRouter(name, ip, pos);
+        if (identityAvailable(name, ip)) return addRouter(name, ip, snap(pos));
     }
     emit logMessage("All 256 LAN subnets are in use.");
     return -1;
@@ -131,7 +133,7 @@ int TopologyView::addDevice(const QString& name, const QString& ip, DeviceType t
     if (!addressing::validDevice(ip.toStdString(), gw->ip().toStdString())) return -1;
     const int id = nextDeviceId_++;
     auto* item = new DeviceItem(id, name, ip, type, gatewayRouter);
-    item->setPos(snap(pos));
+    item->setPos(pos);
     scene_->addItem(item);
     attachDevice(item, gw);
     devices_.insert(id, item);
@@ -150,7 +152,7 @@ int TopologyView::addDevice(DeviceType type, int gatewayRouter, QPointF pos) {
         name = prefix + QString::number(++count);
     } while (!identityAvailable(name, QString()));
     const QString ip = availableIp(gatewayRouter);
-    if (!ip.isEmpty()) return addDevice(name, ip, type, gatewayRouter, pos);
+    if (!ip.isEmpty()) return addDevice(name, ip, type, gatewayRouter, snap(pos));
     emit logMessage("No free device addresses for this gateway.");
     return -1;
 }
@@ -252,6 +254,34 @@ void TopologyView::clearAll() {
     deviceCounters_.clear();
     emit topologyCleared();
     emit topologyChanged();
+}
+
+void TopologyView::loadNetwork(const Network& network) {
+    setMode(Mode::Select);
+    {
+        // Rebuild once, without exposing intermediate topology edits or failure events.
+        QSignalBlocker block(this);
+        clearAll();
+        for (const auto& router : network.routers()) {
+            const int id = addRouter(QString::fromStdString(router.name), QString::fromStdString(router.ip),
+                                     {router.x, router.y});
+            routers_[id]->queueCapacity = router.queueCapacity;
+        }
+        for (const auto& device : network.devices())
+            addDevice(QString::fromStdString(device.name), QString::fromStdString(device.ip),
+                      device.type, device.gatewayRouter, {device.x, device.y});
+        for (const auto& link : network.graph().links()) {
+            auto settings = link.settings.value_or(LinkSettings{});
+            if (!link.settings) settings.legacyCost = link.cost;
+            const int id = addLink(link.a, link.b, settings);
+            if (!link.up) links_[id]->setState(LinkState::Failed);
+        }
+        scene_->setSceneRect(QRectF(-1500, -1000, 3000, 2000).united(
+            scene_->itemsBoundingRect().adjusted(-100, -100, 100, 100)));
+    }
+    emit topologyCleared();
+    emit topologyChanged();
+    fitAll();
 }
 
 void TopologyView::loadDemo() {
@@ -414,6 +444,9 @@ void TopologyView::configureLink(NodeItem* a, NodeItem* b, LinkItem* existing) {
     };
     connect(&bandwidth, &QSpinBox::valueChanged, &dialog, updateCost);
     updateCost();
+    if (initial.legacyCost)
+        form.addRow(new QLabel(QString("Legacy cost %1. OK switches to physical settings.")
+                                 .arg(*initial.legacyCost)));
     form.addRow("Cable length (m)", &distance);
     form.addRow(QString("Bandwidth (1-%1 Mbps)").arg(LinkSettings::referenceMbps), &bandwidth);
     form.addRow("Routing cost", &cost);

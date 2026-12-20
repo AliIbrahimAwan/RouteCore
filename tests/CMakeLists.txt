@@ -26,5 +26,6 @@ add_executable(router_tests
     test_topologyio.cpp
 )
 
+target_compile_definitions(router_tests PRIVATE SAMPLE_DIR="${PROJECT_SOURCE_DIR}/data")
 target_link_libraries(router_tests PRIVATE routercore doctest::doctest)
 add_test(NAME router_tests COMMAND router_tests)

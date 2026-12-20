@@ -118,6 +118,7 @@ int Network::addLink(int a, int b, double cost) {
 }
 
 int Network::addLink(int a, int b, LinkSettings settings) {
+    if (settings.legacyCost) return addLink(a, b, *settings.legacyCost);
     if (!canConnect(a, b) || !settings.valid()) return NO_ID;
     return registerLink(graph_.addEdge(a, b, settings));
 }

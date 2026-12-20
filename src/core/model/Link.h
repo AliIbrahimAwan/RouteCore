@@ -6,6 +6,7 @@
 struct LinkSettings {
     int distanceM = 100;
     int bandwidthMbps = 100;
+    std::optional<double> legacyCost; // carried by the canvas until the link is reconfigured
     static constexpr int referenceMbps = 10000;
     static constexpr int propagationMs = 5;
     static constexpr int maxDistanceM = 100000;
@@ -13,7 +14,7 @@ struct LinkSettings {
         return distanceM >= 1 && distanceM <= maxDistanceM &&
                bandwidthMbps >= 1 && bandwidthMbps <= referenceMbps;
     }
-    double routingCost() const { return double(referenceMbps) / bandwidthMbps; }
+    double routingCost() const { return legacyCost.value_or(double(referenceMbps) / bandwidthMbps); }
 };
 
 struct Link {

@@ -72,7 +72,29 @@ inspections, merge sort comparisons and union attempts. These counts describe di
 kinds of work. The comparison displays both runs and highlights Prim's selection.
 
 ## Topology file format
-See the comment in `src/core/io/TopologyIO.h`. Example: `data/sample_with_devices.txt`.
+Use **File > Open topology** (Ctrl+O) and **Save topology** (Ctrl+S) for UTF-8 text files.
+Each section count must match its rows. Omit DEVICES for a router-only network.
+Blank lines and comments beginning with # are ignored. Double-quote names containing spaces.
+
+    ROUTERS 2
+    West 192.168.1.1 0 0 50
+    East 192.168.2.1 300 0 50
+    DEVICES 1
+    "Office PC" 192.168.1.2 PC West 0 100
+    LINKS 1
+    West East 300 100 UP
+
+Router rows end with optional x, y and queue capacity. Device rows specify type
+(PC, MOBILE or SERVER), gateway name and optional x, y. Missing positions are
+assigned automatically. Links specify distance in metres, bandwidth in Mbps
+and optional UP or DOWN state. A single numeric field represents a legacy cost.
+
+Opening a file starts a fresh simulation. Internal IDs and WAN addresses are
+generated in file order. Invalid files leave the current network intact.
+
+In the data folder, try sample_with_devices.txt for packet delivery, sample_medium.txt
+for MST comparisons, sample_disconnected.txt for link recovery and sample_small.txt
+for legacy costs.
 
 ## IPv4 addressing and route display
 
