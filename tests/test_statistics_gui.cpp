@@ -6,6 +6,7 @@
 #include "NetworkService.h"
 
 int main(int argc, char** argv) {
+    QApplication::setAttribute(Qt::AA_DontUseNativeDialogs);
     QApplication app(argc, argv);
     return doctest::Context().run();
 }

@@ -15,7 +15,7 @@ int endpoint(const Network& net, const std::string& token) {
 bool loadPackets(const std::string& path, const Network& net, int available,
                  std::vector<PacketRequest>& requests, std::string& error) {
     error.clear();
-    std::ifstream input(std::filesystem::u8path(path));
+    std::ifstream input(std::filesystem::u8path(path), std::ios::binary);
     if (!input) {
         error = "Cannot open packet file";
         return false;

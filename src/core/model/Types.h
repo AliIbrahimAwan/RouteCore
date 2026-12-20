@@ -1,9 +1,12 @@
 // Shared small types and constants used by the whole core (ids, INF, TTL, NodeRef).
 #pragma once
 #include <climits>
+#include <limits>
 
 constexpr int NO_ID = -1;              // "no router / device / link"
-constexpr int INF_COST = INT_MAX / 2;  // "unreachable" distance (safe to add two of them)
+// Keep the legacy input bound separate from accumulated multi-hop distances.
+constexpr int LEGACY_COST_LIMIT = INT_MAX / 2;
+constexpr double INF_COST = std::numeric_limits<double>::infinity();
 constexpr int DEFAULT_TTL = 16;        // hops a packet may take before it is dropped
 
 enum class NodeKind { Router, Device };

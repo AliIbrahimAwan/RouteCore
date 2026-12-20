@@ -8,7 +8,7 @@ void RoutingTable::clear() {
 }
 
 void RoutingTable::set(int destination, int nextHop, double cost) {
-    if (destination < 0 || nextHop < 0 || !std::isfinite(cost) || cost < 0 || cost >= INF_COST)
+    if (destination < 0 || nextHop < 0 || !std::isfinite(cost) || cost < 0)
         throw std::invalid_argument("Invalid route");
     const auto id = static_cast<std::size_t>(destination);
     if (id >= indexByDestination_.size()) indexByDestination_.resize(id + 1, NO_ID);

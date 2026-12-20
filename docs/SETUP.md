@@ -25,3 +25,21 @@ Tips:
 - Always build from the UCRT64 terminal, not the VS Code "Run" button.
 - To run the exe from Explorer, add `<msys2>\ucrt64\bin` to your Windows PATH.
 - Everyone should use the same Qt version. Write it here: **Qt ____**
+
+## Integration tests
+
+From the repository root, run the following in UCRT64.
+
+```bash
+cmake -S . -B build -G Ninja -DBUILD_TESTS=ON -DBUILD_GUI=ON
+cmake --build build
+ctest --test-dir build --output-on-failure
+```
+
+CTest runs two executables. The core suite includes a 10,000-packet burst
+and checks routing and failures across all 64 link states of a four-router
+mesh. The GUI suite uses Qt 6 Widgets and Qt Test with the offscreen
+platform. It drives Qt file dialogs, playback, topology edits and recovery
+using temporary files. Native Windows dialogs are outside this test.
+
+For the core suite alone, configure with `-DBUILD_GUI=OFF`.

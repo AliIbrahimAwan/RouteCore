@@ -119,7 +119,7 @@ bool Network::canConnect(int a, int b) const {
 }
 
 int Network::addLink(int a, int b, double cost) {
-    if (!canConnect(a, b) || !std::isfinite(cost) || cost <= 0 || cost >= INF_COST) return NO_ID;
+    if (!canConnect(a, b) || !std::isfinite(cost) || cost <= 0 || cost >= LEGACY_COST_LIMIT) return NO_ID;
     return registerLink(graph_.addEdge(a, b, cost));
 }
 
