@@ -40,7 +40,7 @@ void readLink(Fields fields, Network& net) {
     int id;
     if (fields.size() == 3) {
         const double cost = number<double>(fields[2], "cost");
-        if (cost <= 0 || cost >= INF_COST) throw std::runtime_error("Invalid link cost");
+        if (cost <= 0 || cost >= LEGACY_COST_LIMIT) throw std::runtime_error("Invalid link cost");
         id = net.addLink(a, b, cost);
     } else {
         LinkSettings settings{number<int>(fields[2], "distance"), number<int>(fields[3], "bandwidth")};
@@ -115,7 +115,7 @@ void serialize(std::ostream& out, const Network& net) {
 
 bool readFile(const std::string& path, Network& net, std::string& error) {
     error.clear();
-    std::ifstream input(fs::u8path(path));
+    std::ifstream input(fs::u8path(path), std::ios::binary);
     if (!input) {
         error = "Cannot open topology file for reading";
         return false;

@@ -459,6 +459,9 @@ void TopologyView::configureLink(NodeItem* a, NodeItem* b, LinkItem* existing) {
 
     const LinkSettings settings{distance.value(), bandwidth.value()};
     if (existing) {
+        // Confirming a legacy link intentionally converts it to physical settings.
+        if (!initial.legacyCost && initial.distanceM == settings.distanceM &&
+            initial.bandwidthMbps == settings.bandwidthMbps) return;
         existing->setSettings(settings);
         emit topologyChanged();
     } else if (addLink(a->id(), b->id(), settings) < 0) {
@@ -484,9 +487,12 @@ void TopologyView::keyPressEvent(QKeyEvent* e) {
 }
 
 void TopologyView::wheelEvent(QWheelEvent* e) {
-    const qreal factor = e->angleDelta().y() > 0 ? 1.15 : 1.0 / 1.15;
+    const int delta = e->angleDelta().y();
+    if (!delta) return;
+    const qreal factor = delta > 0 ? 1.15 : 1.0 / 1.15;
     const qreal next = transform().m11() * factor;
-    if (next < 0.3 || next > 3.0) return;
+    // Fit can shrink a large topology below the manual zoom-out limit.
+    if ((delta < 0 && next < 0.3) || (delta > 0 && next > 3.0)) return;
     scale(factor, factor);
 }
 
@@ -629,7 +635,9 @@ void TopologyView::drawForeground(QPainter* painter, const QRectF&) {
 void TopologyView::drawBackground(QPainter* p, const QRectF& rect) {
     p->fillRect(rect, QColor("#f4f6f9"));
     p->setPen(QPen(QColor("#e1e6ee"), 0));
+    // Skip the grid when its lines would overlap at the fitted scale.
     const int step = 40;
+    if (transform().m11() * step < 4) return;
     const qreal left = qFloor(rect.left() / step) * step;
     const qreal top = qFloor(rect.top() / step) * step;
     for (qreal x = left; x < rect.right(); x += step) p->drawLine(QPointF(x, rect.top()), QPointF(x, rect.bottom()));
