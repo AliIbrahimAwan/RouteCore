@@ -1,5 +1,8 @@
 // Implementation of MainWindow.h.
 #include "MainWindow.h"
+#include <QFileDialog>
+#include <QMessageBox>
+#include <QFileInfo>
 #include <algorithm>
 #include "model/Addressing.h"
 #include <QScrollArea>
@@ -230,7 +233,8 @@ void MainWindow::refreshProperties() {
                  QString::fromStdString(addressing::interfaceName(link->id())),
                  QString::fromStdString(subnet.network), QString::fromStdString(subnet.first),
                  QString::fromStdString(subnet.second))
-            .arg(settings.distanceM).arg(settings.bandwidthMbps)
+            .arg(settings.legacyCost ? QString("N/A") : QString::number(settings.distanceM))
+            .arg(settings.bandwidthMbps)
             .arg(settings.routingCost()).arg(LinkSettings::propagationMs));
     } else if (auto* router = dynamic_cast<RouterItem*>(item)) {
         QStringList lines;
@@ -275,40 +279,55 @@ void MainWindow::refreshPanels() {
     for (const LinkData& l : s.links)
         rows.append({l.id, QString("%1 - %2  |  %3 m  |  %4 Mbps")
                                .arg(routerName.value(l.a), routerName.value(l.b))
-                               .arg(l.settings.distanceM).arg(l.settings.bandwidthMbps), l.up});
+                               .arg(l.settings.legacyCost ? QString("N/A") : QString::number(l.settings.distanceM))
+                               .arg(l.settings.bandwidthMbps), l.up});
     failures_->setLinks(rows);
 }
 
 // ------------------------------------------------------------------ handlers
-bool MainWindow::prepareNetwork(int justChanged) {
-    if (networkReady_) return true;
-    const auto snapshot = view_->snapshot();
-    service_.clear();
-    canvasRouters_.clear();
-    deviceIds_.clear();
-    linkIds_.clear();
+namespace {
+struct CanvasIds {
+    QVector<int> routers;
+    QHash<int, int> devices;
+    QHash<int, int> links;
+};
+
+bool populateNetwork(const TopologySnapshot& snapshot, NetworkService& service,
+                     CanvasIds& mapping, int justChanged = NO_ID) {
     QHash<int, int> routers;
     for (const auto& router : snapshot.routers) {
-        const int id = service_.addRouter(router.name.toStdString(), router.ip.toStdString(),
+        const int id = service.addRouter(router.name.toStdString(), router.ip.toStdString(),
                                           router.pos.x(), router.pos.y());
-        if (id == NO_ID || !service_.setQueueCapacity(id, router.queueCapacity)) return false;
+        if (id == NO_ID || !service.setQueueCapacity(id, router.queueCapacity)) return false;
         routers.insert(router.id, id);
-        canvasRouters_.append(router.id);
+        mapping.routers.append(router.id);
     }
     for (const auto& device : snapshot.devices) {
-        const int id = service_.addDevice(device.name.toStdString(), device.ip.toStdString(),
+        const int id = service.addDevice(device.name.toStdString(), device.ip.toStdString(),
             device.type, routers.value(device.gatewayRouter, NO_ID), device.pos.x(), device.pos.y());
         if (id == NO_ID) return false;
-        deviceIds_.insert(device.id, id);
+        mapping.devices.insert(device.id, id);
     }
     for (const auto& link : snapshot.links) {
         // A first click can precede service initialization. Reconstruct the pre-click state.
         const bool up = link.id == justChanged ? !link.up : link.up;
-        const int id = service_.addLink(routers.value(link.a, NO_ID), routers.value(link.b, NO_ID),
+        const int id = service.addLink(routers.value(link.a, NO_ID), routers.value(link.b, NO_ID),
                                         link.settings, up);
         if (id == NO_ID) return false;
-        linkIds_.insert(link.id, id);
+        mapping.links.insert(link.id, id);
     }
+    return true;
+}
+} // namespace
+
+bool MainWindow::prepareNetwork(int justChanged) {
+    if (networkReady_) return true;
+    service_.clear();
+    CanvasIds mapping;
+    if (!populateNetwork(view_->snapshot(), service_, mapping, justChanged)) return false;
+    canvasRouters_ = std::move(mapping.routers);
+    deviceIds_ = std::move(mapping.devices);
+    linkIds_ = std::move(mapping.links);
     networkReady_ = true;
     return true;
 }
@@ -425,13 +444,39 @@ void MainWindow::onShowRoutingTable(int routerId) {
 }
 
 void MainWindow::onOpen() {
-    // TODO(core): service_.loadFile(path, err); then rebuild the canvas from service_.network()
-    log_->todo("Open topology (NetworkService::loadFile)");
+    const auto path = QFileDialog::getOpenFileName(this, "Open topology", "data",
+                                                   "Topology files (*.txt);;All files (*)");
+    if (path.isEmpty()) return;
+    NetworkService loaded;
+    std::string error;
+    if (!loaded.loadFile(path.toStdString(), error)) {
+        QMessageBox::warning(this, "Cannot open topology", QString::fromStdString(error));
+        return;
+    }
+    view_->loadNetwork(loaded.network());
+    log_->ok("Opened " + QFileInfo(path).fileName());
 }
 
 void MainWindow::onSave() {
-    // TODO(core): push view_->snapshot() into service_, then service_.saveFile(path, err)
-    log_->todo("Save topology (NetworkService::saveFile)");
+    QFileDialog dialog(this, "Save topology", "data", "Topology files (*.txt)");
+    dialog.setAcceptMode(QFileDialog::AcceptSave);
+    dialog.setDefaultSuffix("txt");
+    if (dialog.exec() != QDialog::Accepted) return;
+    const auto path = dialog.selectedFiles().first();
+
+    // Positions may have changed since the last run. Leave active packets and queues alone.
+    NetworkService saved;
+    CanvasIds mapping;
+    std::string error;
+    if (!populateNetwork(view_->snapshot(), saved, mapping)) {
+        QMessageBox::warning(this, "Cannot save topology", "Check the current nodes and links.");
+        return;
+    }
+    if (!saved.saveFile(path.toStdString(), error)) {
+        QMessageBox::warning(this, "Cannot save topology", QString::fromStdString(error));
+        return;
+    }
+    log_->ok("Saved " + QFileInfo(path).fileName());
 }
 
 // ------------------------------------------------------------------ debug previews

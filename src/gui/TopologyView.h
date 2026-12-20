@@ -9,6 +9,7 @@
 #include "model/DeviceType.h"
 #include "model/Packet.h"
 
+class Network;
 class DeviceItem;
 class QGraphicsScene;
 class RouterItem;
@@ -39,6 +40,7 @@ public:
     int addDevice(const QString& name, const QString& ip, DeviceType type, int gatewayRouter, QPointF pos);
     int addDevice(DeviceType type, int gatewayRouter, QPointF pos);  // auto name/IP
     int addLink(int routerA, int routerB, LinkSettings settings);
+    void loadNetwork(const Network& network);
     void clearAll();
     void loadDemo();                                               // 5 routers, 4 devices, 6 links
     TopologySnapshot snapshot() const;
